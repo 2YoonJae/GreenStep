@@ -86,6 +86,7 @@
     .issuer small { display: block; font-size: 10px; color: #64748b; font-weight: 600; }
     .issuer strong { font-size: 13px; font-weight: 800; }
     .seal { width: 66px; height: 66px; border: 2.5px solid #b91c1c; color: #b91c1c; font-family: 'Noto Serif KR', Georgia, serif; font-weight: 700; font-size: 13px; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); place-items: center; padding: 4px; position: relative; user-select: none; }
+    .seal-4 { grid-template-columns: repeat(2, 1fr); font-size: 18px; padding: 6px; }
     .seal::after { content: ''; position: absolute; inset: 2px; border: 1px solid rgba(185, 28, 28, .45); }
 
     /* 화면 보기 전용 목업 — 인쇄하지 않음 */
@@ -113,11 +114,13 @@
           + '<td class="r num">' + f.num(c.hours) + 'h</td><td class="r num"><b>' + f.pct(c.share) + '</b></td></tr>';
       }).join('');
 
-      var taskCols = r.activities.slice(0, 4).map(function (a) {
+      // 03 수행 업무 = 청년이 발급할 때 고르는 대표 활동 3개 (예시: 승인 시간 상위 3개)
+      var featured = r.activities.slice().sort(function (x, y) { return y.hours - x.hours; }).slice(0, 3);
+      var taskCols = featured.map(function (a) {
         return '<td><strong>' + a.details.target_group + ' · ' + a.categoryLabel + '</strong>' + a.details.tasks + '. ' + a.details.summary + '</td>';
       }).join('');
-      var taskHeads = r.activities.slice(0, 4).map(function (a, i) {
-        return '<th style="width:25%">수행 업무 0' + (i + 1) + '. ' + a.activity.title + '</th>';
+      var taskHeads = featured.map(function (a, i) {
+        return '<th style="width:33.3%">수행 업무 0' + (i + 1) + '. ' + a.activity.title + '</th>';
       }).join('');
 
       var cards = r.activities.map(function (a, i) {
@@ -141,14 +144,13 @@
         + '<span class="sample">디자인 목업 · 예시 데이터</span>'
         + '<div>'
         + '<header class="doc-head"><div><p class="eyebrow">GREENSTEP VERIFIED VOLUNTEER RESUME</p><h1>봉사 이력서</h1>'
-        + '<p class="lead">기관 승인(APPROVED) 봉사활동 기록과 사회적 가치(SROI) 환산 결과를 담은 확인 서류</p></div>'
+        + '<p class="lead">기관 승인 봉사활동 기록과 사회적 가치(SROI) 환산 결과를 담은 확인 서류</p></div>'
         + '<table class="meta num"><tbody>'
         + '<tr><th>확인번호</th><td>' + r.confirmNo + '</td></tr>'
         + '<tr><th>발급일자</th><td>' + f.dot(r.issuedAt) + '</td></tr>'
-        + '<tr><th>집계기준</th><td class="green">기관 승인 기록 · 제출 시점 스냅샷</td></tr>'
         + '</tbody></table></header>'
 
-        + '<section><div class="sec-head"><h2>01. 인적사항</h2><span class="badge">희망 분야: ' + r.profile.target_field + '</span></div>'
+        + '<section><div class="sec-head"><h2>01. 인적사항</h2></div>'
         + '<table class="tbl"><tbody>'
         + '<tr><th style="width:15%">성명</th><td style="width:35%"><b>' + r.user.name + '</b></td><th style="width:16%">이메일</th><td style="width:34%">' + r.user.email + '</td></tr>'
         + '<tr><th>학교 · 전공</th><td>' + r.profile.school + '</td><th>활동 기간</th><td class="num"><b>' + f.dot(r.first).slice(0, 7) + ' ~ ' + f.dot(r.last).slice(0, 7) + ' (' + months + '개월)</b></td></tr>'
@@ -168,7 +170,7 @@
         + '<table class="tbl tasks"><thead><tr style="font-size:11.5px">' + taskHeads + '</tr></thead><tbody><tr>' + taskCols + '</tr></tbody></table>'
         + '</section>'
         + '</div>'
-        + '<footer class="foot"><span>GreenStep · 이 서류는 2매로 구성되며, 제2면에서 기관별 활동 기록을 확인할 수 있습니다.</span><b class="num">PAGE 1 / 2</b></footer>'
+        + '<footer class="foot"><span>GreenStep : 청년의 실천을, 사회적 가치로</span><b class="num">PAGE 1 / 2</b></footer>'
         + '</article>'
 
         + '<article class="sheet">'
@@ -181,11 +183,10 @@
         + '</section>'
         + '</div>'
         + '<footer class="final"><div>'
-        + '<p>위 기록은 각 활동 기관 담당자의 승인(APPROVED)을 거친 GreenStep 확인 기록입니다.</p>'
-        + '<p>• 사회적 가치는 기록 제출 시점의 표준 단가(' + f.won(G.rates.base) + '원, 돌봄·보육 ' + f.won(G.rates.care) + '원)와 기관 가중치 스냅샷으로 산정했습니다.</p>'
-        + '<p>• 확인번호(<b class="num">' + r.confirmNo + '</b>)로 GreenStep <b>확인번호 조회(/verify)</b>에서 진위를 확인할 수 있습니다.</p>'
+        + '<p>위 기록은 각 활동 기관 담당자의 승인을 거친 GreenStep 확인 기록입니다.</p>'
+        + '<p>• 사회적 가치는 기록 제출 시점의 표준 단가와 기관 가중치 스냅샷으로 산정했습니다.</p>'
         + '</div><div class="issuer"><div><small>발급</small><strong>GreenStep</strong><small class="num">PAGE 2 / 2</small></div>'
-        + '<div class="seal" aria-label="GreenStep 확인 직인"><span>그</span><span>린</span><span>스</span><span>텝</span><span>확</span><span>인</span></div></div>'
+        + '<div class="seal seal-4" aria-label="홍길동인 직인"><span>홍</span><span>길</span><span>동</span><span>인</span></div></div>'
         + '</footer>'
         + '</article>';
     })();

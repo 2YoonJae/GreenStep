@@ -52,7 +52,7 @@ export const httpApi: Api = {
 
   resume: {
     latest: () => http.get(EP.me.resume),
-    issue: () => http.post(EP.me.resume),
+    issue: (input) => http.post(EP.me.resume, input ?? {}),
   },
 
   me: {
@@ -72,6 +72,8 @@ export const httpApi: Api = {
     participations: (status) => http.get(EP.org.participations, { status }),
     approve: (id) => http.post(EP.org.approve(id)),
     reject: (id, reason) => http.post(EP.org.reject(id), { reason }),
+    applicants: () => http.get(EP.org.applicants),
+    recordForApplicant: (applicationId, input) => http.post(EP.org.applicantRecord(applicationId), input),
     demoApproveReview: () => http.post(EP.org.demoApprove),
   },
 

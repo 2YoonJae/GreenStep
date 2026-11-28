@@ -17,6 +17,7 @@ import {
   type ResumeDoc,
   type Session,
   type User,
+  type OrgApplicant,
 } from '../../data/types';
 import { db, getSession, nextId, save, setSession, sha256, type MockDb } from './db';
 import { seedOrgKeys } from '../../data/seed';
@@ -39,6 +40,25 @@ const rand4 = () => Array.from({ length: 4 }, () => ALNUM[Math.floor(Math.random
 function paginate<T>(rows: T[], page = 1, pageSize = 12): Page<T> {
   const start = (page - 1) * pageSize;
   return { items: rows.slice(start, start + pageSize), total: rows.length, page, pageSize };
+}
+
+/** GreenStep 공고 기록 생성 (청년 제출 · 기관 직접 확인 공통, 서버 records.py new_participation 과 같은 검사) — PENDING */
+function newParticipation(d: MockDb, a: Activity, user: User, date: string, startTime: string, endTime: string, note: string): Participation {
+  if (date > today()) fail(400, '미래 날짜의 기록은 만들 수 없습니다.');
+  if (date < a.activityStartDate || date > a.activityEndDate) fail(400, `활동 기간(${a.activityStartDate} ~ ${a.activityEndDate}) 안의 날짜를 선택해 주세요.`);
+  const hours = hoursBetween(startTime, endTime);
+  if (hours <= 0 || hours > 12) fail(400, '활동 시간은 0.5~12시간이어야 합니다.');
+  if (d.participations.some((p) => p.userId === user.id && p.activityId === a.id && p.date === date && p.status !== 'REJECTED')) fail(409, '같은 날짜의 기록이 이미 있습니다.');
+  // 기록 시점 스냅샷
+  const rate = rateOf(a.category);
+  const p: Participation = {
+    id: nextId(d, 'p'), userId: user.id, userName: user.name, activityId: a.id, orgId: a.organizationId, activityTitle: a.title, orgName: a.orgName,
+    category: a.category, source: 'GREENSTEP', date, startTime, endTime, hours,
+    rateSnapshot: rate, weightSnapshot: a.weight, valueKrw: socialValue(hours, rate, a.weight), status: 'PENDING', note: note.trim(),
+    certificateName: null, rejectReason: null, submittedAt: now(), reviewedAt: null,
+  };
+  d.participations.push(p);
+  return p;
 }
 
 /* ───────── 인증 · 권한 (서버 검사 흉내) ───────── */
@@ -361,20 +381,7 @@ export const mockApi: Api = {
       const { d, user } = await requireYouth();
       const a = d.activities.find((x) => x.id === input.activityId) ?? fail(404, '활동을 찾을 수 없습니다.');
       if (!d.applications.some((p) => p.activityId === a.id && p.userId === user.id && p.status === 'APPLIED')) fail(403, '신청한 활동만 기록을 제출할 수 있습니다.');
-      if (input.date > today()) fail(400, '미래 날짜의 기록은 제출할 수 없습니다.');
-      if (input.date < a.activityStartDate || input.date > a.activityEndDate) fail(400, `활동 기간(${a.activityStartDate} ~ ${a.activityEndDate}) 안의 날짜를 선택해 주세요.`);
-      const hours = hoursBetween(input.startTime, input.endTime);
-      if (hours <= 0 || hours > 12) fail(400, '활동 시간은 0.5~12시간이어야 합니다.');
-      if (d.participations.some((p) => p.userId === user.id && p.activityId === a.id && p.date === input.date && p.status !== 'REJECTED')) fail(409, '같은 날짜의 기록이 이미 있습니다.');
-      // 제출 시점 스냅샷
-      const rate = rateOf(a.category);
-      const p: Participation = {
-        id: nextId(d, 'p'), userId: user.id, userName: user.name, activityId: a.id, orgId: a.organizationId, activityTitle: a.title, orgName: a.orgName,
-        category: a.category, source: 'GREENSTEP', date: input.date, startTime: input.startTime, endTime: input.endTime, hours,
-        rateSnapshot: rate, weightSnapshot: a.weight, valueKrw: socialValue(hours, rate, a.weight), status: 'PENDING', note: input.note.trim(),
-        certificateName: null, rejectReason: null, submittedAt: now(), reviewedAt: null,
-      };
-      d.participations.push(p);
+      const p = newParticipation(d, a, user, input.date, input.startTime, input.endTime, input.note);
       save();
       return p;
     },
@@ -408,7 +415,7 @@ export const mockApi: Api = {
       // 예전 형식(items) 발급본은 새 이력서 양식으로 그릴 수 없음 → 미발급으로 취급
       return r && Array.isArray(r.doc.activities) ? r.doc : null;
     },
-    async issue() {
+    async issue(input) {
       await wait();
       const { d, user } = await requireYouth();
       const records = d.participations.filter((p) => p.userId === user.id);
@@ -423,6 +430,7 @@ export const mockApi: Api = {
         records,
         activities: d.activities,
         organizations: d.organizations,
+        featured: input?.featured,
       });
       d.resumes.push({ userId: user.id, doc });
       save();
@@ -552,6 +560,45 @@ export const mockApi: Api = {
       if (!reason.trim()) fail(400, '반려 사유를 입력해 주세요.');
       p.status = 'REJECTED';
       p.rejectReason = reason.trim();
+      p.reviewedAt = now();
+      save();
+      return p;
+    },
+    async applicants() {
+      await wait();
+      const { d, org } = await requireOrg();
+      const rows: OrgApplicant[] = [];
+      for (const ap of d.applications) {
+        if (ap.status !== 'APPLIED') continue;
+        const a = d.activities.find((x) => x.id === ap.activityId);
+        const u = d.users.find((x) => x.id === ap.userId);
+        if (!a || !u || a.organizationId !== org.id || a.sourceType !== 'GREENSTEP') continue;
+        const mine = d.participations.filter((p) => p.userId === u.id && p.activityId === a.id);
+        const approved = mine.filter((p) => p.status === 'APPROVED');
+        const live = mine.filter((p) => p.status !== 'REJECTED').map((p) => p.date).sort();
+        rows.push({
+          applicationId: ap.id, activityId: a.id, activityTitle: a.title, category: a.category, userId: u.id, userName: u.name, appliedAt: ap.createdAt,
+          activityStartDate: a.activityStartDate, activityEndDate: a.activityEndDate, hoursPerSession: a.hoursPerSession,
+          approvedCount: approved.length, approvedHours: approved.reduce((sum, p) => sum + p.hours, 0),
+          rejectedCount: mine.filter((p) => p.status === 'REJECTED').length, pendingCount: mine.filter((p) => p.status === 'PENDING').length,
+          lastDate: live.at(-1) ?? null,
+        });
+      }
+      return rows.sort((x, y) => y.appliedAt.localeCompare(x.appliedAt));
+    },
+    async recordForApplicant(applicationId, input) {
+      await wait();
+      const { d, org } = await requireOrg();
+      const reason = (input.reason ?? '').trim();
+      if (!input.approve && !reason) fail(400, '반려 사유를 입력해 주세요.');
+      const ap = d.applications.find((x) => x.id === applicationId && x.status === 'APPLIED') ?? fail(404, '신청 내역을 찾을 수 없습니다.');
+      const a = d.activities.find((x) => x.id === ap.activityId) ?? fail(404, '활동을 찾을 수 없습니다.');
+      if (a.organizationId !== org.id) fail(403, '다른 기관 공고의 신청입니다.');
+      if (a.sourceType !== 'GREENSTEP') fail(400, 'GreenStep 공고의 신청만 확인할 수 있습니다.');
+      const u = d.users.find((x) => x.id === ap.userId) ?? fail(404, '청년 회원을 찾을 수 없습니다.');
+      const p = newParticipation(d, a, u, input.date, input.startTime, input.endTime, '기관 담당자 확인 기록');
+      p.status = input.approve ? 'APPROVED' : 'REJECTED';
+      p.rejectReason = input.approve ? null : reason;
       p.reviewedAt = now();
       save();
       return p;

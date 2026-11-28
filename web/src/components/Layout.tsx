@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from './Icon';
-import { Dialog } from './Dialog';
 import { MENU, PORTAL_LABEL, portalOfPath, type MenuSection, type Portal } from '../lib/menu';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
 import { useTheme } from '../lib/theme';
 import { api, resetMockDb } from '../api';
+import { openPopup } from '../lib/popup';
+import type { InfoKind } from '../lib/info';
 
 /* ───────── 라이트/다크 스위치 ───────── */
 
@@ -181,6 +182,7 @@ function Header({ portal, isOrgSession }: { portal: Portal; isOrgSession: boolea
 
   // 원본 시안처럼 홈에서는 '봉사활동 찾기'가 현재 메뉴
   const sectionOf = (key: MenuSection['key']) => {
+    if (key === 'about') return pathname.startsWith('/about');
     if (key === 'activities') return pathname === '/' || pathname.startsWith('/activities');
     if (key === 'resume') return pathname.startsWith('/me');
     if (key === 'orgHome') return pathname === '/org';
@@ -252,7 +254,10 @@ function Header({ portal, isOrgSession }: { portal: Portal; isOrgSession: boolea
 
 /* ───────── 푸터 ───────── */
 
-function Footer({ onInfo }: { onInfo: (k: 'terms' | 'privacy') => void }) {
+/** 이용약관 · 개인정보 안내는 새 브라우저 창으로 */
+const openInfo = (k: InfoKind) => openPopup(`/popup/info/${k}`, 'greenstep-info', { width: 640, height: 520 });
+
+function Footer() {
   const notify = useToast();
   return (
     <footer className="footer">
@@ -260,9 +265,9 @@ function Footer({ onInfo }: { onInfo: (k: 'terms' | 'privacy') => void }) {
         <div className="footer-top">
           <Brand />
           <div className="footer-links">
-            <Link className="text-button" to="/support?tab=guide">서비스 소개</Link>
-            <button onClick={() => onInfo('terms')}>이용약관</button>
-            <button onClick={() => onInfo('privacy')}>
+            <Link className="text-button" to="/about">서비스 소개</Link>
+            <button onClick={() => openInfo('terms')}>이용약관</button>
+            <button onClick={() => openInfo('privacy')}>
               <strong>개인정보처리방침</strong>
             </button>
             <Link className="text-button" to="/support">고객지원</Link>
@@ -281,10 +286,7 @@ function Footer({ onInfo }: { onInfo: (k: 'terms' | 'privacy') => void }) {
           </div>
         </div>
         <div className="footer-bottom">
-          <div>
-            <p>팀 아이스볼 · 청년 사회공헌 및 ESG 활동 플랫폼 기획 프로젝트</p>
-            <p>시연용 웹입니다. 기관·공고는 예시이며 실제 모집·인증 서비스는 제공하지 않습니다.</p>
-          </div>
+          <p>팀 아이스볼 · 청년 사회공헌 및 ESG 활동 플랫폼 기획 프로젝트</p>
           <p>© GreenStep. 함께하는 시간, 남겨지는 가치.</p>
         </div>
       </div>
@@ -292,16 +294,7 @@ function Footer({ onInfo }: { onInfo: (k: 'terms' | 'privacy') => void }) {
   );
 }
 
-const INFO = {
-  terms: ['이용약관 안내', '실제 서비스의 이용약관은 신청·검증 절차와 운영 정책을 확정한 뒤 공개할 예정입니다.'],
-  privacy: [
-    '개인정보 안내',
-    '데모 모드에서는 입력한 정보가 이 브라우저(localStorage)에만 저장되고 서버로 전송되지 않습니다. ESG 경영 보고서에는 봉사자 인원수만 표시하며, AI 초안 기능에는 청년 개인정보를 보내지 않습니다. 실제 서비스의 개인정보처리방침은 수집 항목·보유 기간을 확정한 뒤 공개합니다.',
-  ],
-} as const;
-
 export function Layout({ children }: { children: ReactNode }) {
-  const [info, setInfo] = useState<keyof typeof INFO | null>(null);
   const { pathname } = useLocation();
   const { session } = useAuth();
   const isOrgSession = session?.role === 'ORG';
@@ -317,10 +310,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <UtilityBar portal={portal} />
       <Header portal={portal} isOrgSession={isOrgSession} />
       <main id="main">{children}</main>
-      <Footer onInfo={setInfo} />
-      <Dialog open={info !== null} title={info ? INFO[info][0] : ''} onClose={() => setInfo(null)}>
-        <p>{info ? INFO[info][1] : ''}</p>
-      </Dialog>
+      <Footer />
     </>
   );
 }

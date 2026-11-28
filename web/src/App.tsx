@@ -4,6 +4,7 @@ import Home from './pages/Home';
 import Activities from './pages/Activities';
 import ActivityDetail from './pages/ActivityDetail';
 import Support from './pages/Support';
+import About from './pages/About';
 import Verify from './pages/Verify';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
@@ -15,6 +16,10 @@ import Dashboard from './pages/org/Dashboard';
 import OrgActivities from './pages/org/OrgActivities';
 import ActivityForm from './pages/org/ActivityForm';
 import Reports from './pages/org/Reports';
+import DocMockupWindow from './pages/popup/DocMockupWindow';
+import InfoWindow from './pages/popup/InfoWindow';
+import RejectWindow from './pages/popup/RejectWindow';
+import ApplicantWindow from './pages/popup/ApplicantWindow';
 
 function NotFound() {
   return (
@@ -28,12 +33,26 @@ function NotFound() {
   );
 }
 
-export default function App() {
+/** 새 창(팝업) 화면 — 상단 메뉴·푸터 없이 (lib/popup.ts openPopup) */
+function PopupRoutes() {
+  return (
+    <Routes>
+      <Route path="mockup" element={<DocMockupWindow />} />
+      <Route path="info/:kind" element={<InfoWindow />} />
+      <Route path="org/reject/:id" element={<RejectWindow />} />
+      <Route path="org/applicant/:id" element={<ApplicantWindow />} />
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+  );
+}
+
+function SiteRoutes() {
   return (
     <Layout>
       <Routes>
         {/* 공개 */}
         <Route path="/" element={<Home />} />
+        <Route path="/about" element={<About />} />
         <Route path="/activities" element={<Activities />} />
         <Route path="/activities/:id" element={<ActivityDetail />} />
         <Route path="/support" element={<Support />} />
@@ -56,5 +75,14 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Layout>
+  );
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/popup/*" element={<PopupRoutes />} />
+      <Route path="*" element={<SiteRoutes />} />
+    </Routes>
   );
 }

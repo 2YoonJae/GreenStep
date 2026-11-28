@@ -1,23 +1,24 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
-import { ORG_TYPE_LABEL, type ResumeActivity, type ResumeDoc, type ResumeRecord } from '../../data/types';
+import { ORG_TYPE_LABEL, type Participation, type ResumeActivity, type ResumeDoc, type ResumeRecord } from '../../data/types';
 import { SubPage } from '../../components/SubPage';
 import { RequireRole } from '../../components/Guards';
 import { Icon } from '../../components/Icon';
 import { Empty, ErrorBox, Loading } from '../../components/ui';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import { useToast } from '../../lib/toast';
-import { BASE_RATE, CARE_RATE, CATEGORY_META } from '../../lib/sroi';
+import { CATEGORY_META } from '../../lib/sroi';
 import { dateDot, num, pct, won } from '../../lib/format';
-import { resumeByCategory, resumeMonths, resumeSummary } from '../../lib/resume';
+import { FEATURED_MAX, resumeActivityKey, resumeByCategory, resumeFeatured, resumeMonths, resumeSummary } from '../../lib/resume';
 import '../../styles/resume.css';
 
 /*
  * 봉사 이력서 A4 양식 — 디자인 원본 「청년 봉사 이력서.html」
  *   제1면: 인적사항 · 사회적 가치 요약 · 분야별 비중과 수행 업무
  *   제2면~: 04 기관 승인 봉사활동 기록 — 승인 기록 한 건 = 카드 한 장 (한 면에 5장, 활동일순), 마지막에 합계
- *   마지막 면에 증명 문구와 직인
+ *   마지막 면에 증명 문구와 직인. 그 밖의 면 왼쪽 아래에는 「GreenStep : 청년의 실천을, 사회적 가치로」
+ *   03 수행 업무 3열 = 청년이 발급할 때 고른 대표 활동 (doc.featured, 없으면 승인 시간 상위 3개)
  * 내용은 모두 발급본(ResumeDoc, 서버 resume_documents.snapshot)에서 가져옵니다.
  * records 가 없는 예전 발급본은 공고별 묶음 카드(한 면에 4장)로 표시합니다.
  */
@@ -29,6 +30,7 @@ const weekday = (iso: string) => WEEKDAY[new Date(`${iso}T00:00:00`).getDay()];
 const BAR_COLOR = { care: '#1e293b', education: '#256ef4', environment: '#065f46', health: '#64748b' } as const;
 const two = (n: number) => String(n).padStart(2, '0');
 const month = (iso: string) => dateDot(iso).slice(0, 7);
+const FOOT_TEXT = 'GreenStep : 청년의 실천을, 사회적 가치로';
 
 function ActivityCard({ a, no }: { a: ResumeActivity; no: number }) {
   const bonus = Math.round((a.weight - 1) * 10) / 10;
@@ -155,7 +157,7 @@ type BodyPage = { start: number; records: ResumeRecord[]; groups: ResumeActivity
 export function ResumeSheets({ doc }: { doc: ResumeDoc }) {
   const months = resumeMonths(doc);
   const cats = resumeByCategory(doc);
-  const tasks = [...doc.activities].sort((a, b) => b.hours - a.hours).slice(0, 3);
+  const tasks = resumeFeatured(doc);
   // 제2면부터 04 카드 면. 승인 기록 한 건 = 카드 한 장 (예전 발급본은 공고별 묶음 카드)
   const records = doc.records ?? [];
   const perRecord = records.length > 0;
@@ -187,13 +189,12 @@ export function ResumeSheets({ doc }: { doc: ResumeDoc }) {
             <div>
               <p className="rs-eyebrow">GREENSTEP VERIFIED VOLUNTEER RESUME</p>
               <h1>봉사 이력서</h1>
-              <p className="rs-lead">기관 승인(APPROVED) 봉사활동 기록과 사회적 가치(SROI) 환산 결과를 담은 확인 서류</p>
+              <p className="rs-lead">기관 승인 봉사활동 기록과 사회적 가치(SROI) 환산 결과를 담은 확인 서류</p>
             </div>
             <table className="rs-meta rs-num">
               <tbody>
                 <tr><th>확인번호</th><td>{doc.confirmNo}</td></tr>
                 <tr><th>발급일자</th><td>{dateDot(doc.issuedAt)}</td></tr>
-                <tr><th>집계기준</th><td className="rs-green">기관 승인 기록 · 제출 시점 스냅샷</td></tr>
               </tbody>
             </table>
           </header>
@@ -201,7 +202,6 @@ export function ResumeSheets({ doc }: { doc: ResumeDoc }) {
           <section className="rs-sec">
             <div className="rs-sec-head">
               <h2>01. 인적사항</h2>
-              <span className="rs-badge">희망 분야: {doc.user.targetField || '—'}</span>
             </div>
             <table className="rs-tbl">
               <tbody>
@@ -303,9 +303,7 @@ export function ResumeSheets({ doc }: { doc: ResumeDoc }) {
           </section>
         </div>
         <footer className="rs-foot">
-          <span>
-            GreenStep · 이 서류는 {total}매로 구성되며, 제2면부터 기관 승인 봉사활동 기록{perRecord ? ` ${records.length}건 전체` : ''}를 확인할 수 있습니다.
-          </span>
+          <span>{FOOT_TEXT}</span>
           <b className="rs-num">PAGE 1 / {total}</b>
         </footer>
       </article>
@@ -361,9 +359,8 @@ export function ResumeSheets({ doc }: { doc: ResumeDoc }) {
             {last ? (
               <footer className="rs-final">
                 <div>
-                  <p>위 기록은 각 활동 기관 담당자의 승인(APPROVED)을 거친 GreenStep 확인 기록임을 증명합니다.</p>
-                  <p>• 사회적 가치는 기록 제출 시점의 표준 단가({won(BASE_RATE)}원, 돌봄·보육 {won(CARE_RATE)}원)와 기관 가중치 스냅샷으로 산정한 추정값이며, 금전 지급을 의미하지 않습니다.</p>
-                  <p>• 확인번호(<b className="rs-num">{doc.confirmNo}</b>)로 GreenStep <b>확인번호 조회(/verify)</b>에서 진위를 확인할 수 있습니다.</p>
+                  <p>위 기록은 각 활동 기관 담당자의 승인을 거친 GreenStep 확인 기록임을 증명합니다.</p>
+                  <p>• 사회적 가치는 기록 제출 시점의 표준 단가와 기관 가중치 스냅샷으로 산정한 추정값이며, 금전 지급을 의미하지 않습니다.</p>
                 </div>
                 <div className="rs-issuer">
                   <div>
@@ -371,14 +368,14 @@ export function ResumeSheets({ doc }: { doc: ResumeDoc }) {
                     <strong>GreenStep</strong>
                     <small className="rs-num">PAGE {pi + 2} / {total}</small>
                   </div>
-                  <div className="rs-seal" aria-label="그린스텝 확인 직인">
-                    <span>그</span><span>린</span><span>스</span><span>텝</span><span>확</span><span>인</span>
+                  <div className="rs-seal rs-seal-4" aria-label="홍길동인 직인">
+                    <span>홍</span><span>길</span><span>동</span><span>인</span>
                   </div>
                 </div>
               </footer>
             ) : (
               <footer className="rs-foot">
-                <span>GreenStep · 기관 승인 봉사활동 기록은 다음 면에 이어집니다.</span>
+                <span>{FOOT_TEXT}</span>
                 <b className="rs-num">PAGE {pi + 2} / {total}</b>
               </footer>
             )}
@@ -389,11 +386,31 @@ export function ResumeSheets({ doc }: { doc: ResumeDoc }) {
   );
 }
 
+interface PickGroup {
+  key: string;
+  title: string;
+  orgName: string;
+  hours: number;
+}
+
+/** 승인 기록을 이력서와 같은 기준(공고, 공고 없으면 활동명|기관명)으로 묶음 — 대표 활동 선택용 */
+function pickGroups(approved: Participation[]): PickGroup[] {
+  const map = new Map<string, PickGroup>();
+  approved.forEach((p) => {
+    const key = resumeActivityKey({ activityId: p.activityId, title: p.activityTitle, orgName: p.orgName });
+    const g = map.get(key) ?? { key, title: p.activityTitle, orgName: p.orgName, hours: 0 };
+    g.hours += p.hours;
+    map.set(key, g);
+  });
+  return [...map.values()].sort((a, b) => b.hours - a.hours);
+}
+
 function Body() {
   const notify = useToast();
   const latest = useAsync(() => api.resume.latest(), []);
   const recs = useAsync(() => api.participations.mine(), []);
   const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<string[] | null>(null); // null = 기본 선택
 
   if (latest.loading || recs.loading) return <Loading />;
   if (latest.error) return <ErrorBox message={latest.error} onRetry={latest.reload} />;
@@ -402,10 +419,26 @@ function Body() {
   const issuedIds = new Set(latest.data?.participationIds ?? []);
   const newer = latest.data ? approved.filter((p) => !issuedIds.has(p.id)).length : 0;
 
+  // 03 수행 업무 대표 활동 — 기본은 직전 발급본의 선택, 없으면 승인 시간 상위 3개
+  const groups = pickGroups(approved);
+  const keys = new Set(groups.map((g) => g.key));
+  const prev = (latest.data?.featured ?? []).filter((k) => keys.has(k));
+  const selected = picked ?? (prev.length > 0 ? prev : groups.slice(0, FEATURED_MAX).map((g) => g.key));
+  const toggle = (key: string) => {
+    if (selected.includes(key)) setPicked(selected.filter((k) => k !== key));
+    else if (selected.length >= FEATURED_MAX) notify(`대표 활동은 ${FEATURED_MAX}개까지 고를 수 있습니다.`);
+    else setPicked([...selected, key]);
+  };
+
   const issue = async () => {
+    if (selected.length === 0) {
+      notify('「03. 수행 업무」에 넣을 대표 활동을 1개 이상 골라 주세요.');
+      return;
+    }
     setBusy(true);
     try {
-      latest.setData(await api.resume.issue());
+      latest.setData(await api.resume.issue({ featured: selected }));
+      setPicked(null);
       notify('봉사 이력서를 발급했습니다. 확인번호가 부여되었습니다.');
     } catch (e) {
       notify(errorMessage(e));
@@ -436,18 +469,38 @@ function Body() {
           </button>
         )}
       </div>
+      {groups.length > 0 && (
+        <div className="panel no-print">
+          <p className="font-bold">
+            「03. 수행 업무」 대표 활동 선택 <span className="text-[14px] font-normal text-muted">({selected.length} / {FEATURED_MAX})</span>
+          </p>
+          <p className="text-[14px] text-muted">
+            이력서 제1면에 넣을 활동을 최대 {FEATURED_MAX}개 고르세요. 고른 순서대로 들어가며, 발급할 때 반영됩니다{latest.data ? ' (바꾸려면 새로 발급)' : ''}.
+          </p>
+          <div className="mt-4 grid gap-x-6 gap-y-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
+            {groups.map((g) => {
+              const order = selected.indexOf(g.key);
+              return (
+                <label key={g.key} className="check">
+                  <input type="checkbox" checked={order >= 0} onChange={() => toggle(g.key)} />
+                  <span>
+                    {order >= 0 && <b className="text-primary">{two(order + 1)}. </b>}
+                    {g.title}
+                    <span className="ml-2 text-[13px] text-muted">{g.orgName} · {num(g.hours)}시간</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {approved.length === 0 && !latest.data && (
         <Empty title="승인된 활동 기록이 없습니다">
-          <p>활동 기록을 제출하고 기관 승인을 받으면 봉사 이력서를 발급할 수 있습니다.</p>
-          <Link className="button" to="/me/records/new">활동 기록 제출</Link>
+          <p>봉사활동에 신청·참여하고 기관 승인을 받으면 봉사 이력서를 발급할 수 있습니다.</p>
+          <Link className="button" to="/activities">봉사활동 찾기</Link>
         </Empty>
       )}
       {latest.data && <ResumeSheets doc={latest.data} />}
-      {latest.data && (
-        <p className="no-print text-[13px] text-muted">
-          PDF 저장: 「PDF 저장·인쇄」 → 대상 「PDF로 저장」, 용지 A4, 여백 없음, 배경 그래픽 체크. 진위는 「확인번호 조회」(/verify)에서 확인번호로 확인할 수 있습니다.
-        </p>
-      )}
     </div>
   );
 }

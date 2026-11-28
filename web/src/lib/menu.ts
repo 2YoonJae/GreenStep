@@ -2,9 +2,9 @@ import type { Role } from '../data/types';
 
 /**
  * 메뉴 구조. 사이트를 두 포털로 나눕니다 (1365자원봉사포털 · 1365기부포털처럼 맨 위 탭으로 전환).
- *   Green청년 — 봉사활동 찾기 · 봉사 이력서 · 고객지원
+ *   Green청년 — 서비스 소개 · 봉사활동 찾기 · 봉사 이력서 · 고객지원
  *   Green기관 — 기관 대시보드 · 활동 관리 · ESG 경영 보고서 · 고객지원
- * 고객지원은 두 포털 공통. 메뉴는 모두 노출하고, 권한이 없으면 접근 시 안내합니다.
+ * 고객지원은 두 포털 공통. 서비스 소개(/about) 화면은 공통 화면이지만 메뉴는 Green청년에만 둠. 메뉴는 모두 노출하고, 권한이 없으면 접근 시 안내합니다.
  */
 export type Portal = 'YOUTH' | 'ORG';
 
@@ -15,7 +15,7 @@ export interface MenuItem {
   to: string;
 }
 export interface MenuSection {
-  key: 'activities' | 'resume' | 'orgHome' | 'orgActivities' | 'orgReports' | 'support';
+  key: 'about' | 'activities' | 'resume' | 'orgHome' | 'orgActivities' | 'orgReports' | 'support';
   label: string;
   to: string;
   portals: Portal[];
@@ -25,6 +25,17 @@ export interface MenuSection {
 
 export const MENU: MenuSection[] = [
   /* ───── Green청년 ───── */
+  {
+    key: 'about',
+    label: '서비스 소개',
+    to: '/about',
+    portals: ['YOUTH'],
+    items: [
+      { label: '서비스 개요', to: '/about' },
+      { label: '사회적 가치 산정', to: '/about?tab=sroi' },
+      { label: '이용 가이드', to: '/about?tab=guide' },
+    ],
+  },
   {
     key: 'activities',
     label: '봉사활동 찾기',
@@ -89,7 +100,6 @@ export const MENU: MenuSection[] = [
     items: [
       { label: '공지사항', to: '/support?tab=notice' },
       { label: '자주 묻는 질문', to: '/support?tab=faq' },
-      { label: '이용 가이드', to: '/support?tab=guide' },
       { label: '확인번호 조회', to: '/verify' },
     ],
   },

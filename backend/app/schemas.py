@@ -253,6 +253,14 @@ class ResumeDocOut(Camel):
     participation_ids: list[str]
     # 승인 기록 전체 (날짜순). 이 항목이 생기기 전 발급본에는 없음 → 빈 목록
     records: list[ResumeRecordOut] = Field(default_factory=list)
+    # 「03. 수행 업무」 대표 활동 키 (청년이 발급할 때 고름, 최대 3개). 비었으면 화면이 승인 시간 상위 3개
+    featured: list[str] = Field(default_factory=list)
+
+
+class ResumeIssueIn(Camel):
+    """봉사 이력서 발급 요청. featured = 대표 활동 키(공고 id, 공고 없는 기록은 "활동명|기관명")"""
+
+    featured: list[str] = Field(default_factory=list, max_length=20)
 
 
 ReportDesign = Literal["A", "B", "C"]
@@ -483,3 +491,33 @@ class ParticipationIn(Camel):
 
 class RejectIn(Camel):
     reason: str = Field(max_length=500)
+
+
+class OrgApplicantOut(Camel):
+    """기관 화면 「신청자 활동 확인」 한 줄 — 자기 기관 GreenStep 공고의 유효한 신청"""
+
+    application_id: str
+    activity_id: str
+    activity_title: str
+    category: str
+    user_id: str
+    user_name: str
+    applied_at: datetime
+    activity_start_date: date | None
+    activity_end_date: date | None
+    hours_per_session: float
+    approved_count: int  # 이 신청으로 승인된 기록 수
+    approved_hours: float
+    rejected_count: int
+    pending_count: int
+    last_date: date | None  # 마지막 기록(반려 제외) 활동일
+
+
+class OrgRecordIn(Camel):
+    """기관이 신청자의 활동을 직접 확인 → 기록 생성과 동시에 승인(APPROVED) 또는 반려(REJECTED, 사유 필수)"""
+
+    date: _Date
+    start_time: str = Field(pattern=HHMM)
+    end_time: str = Field(pattern=HHMM)
+    approve: bool
+    reason: str = Field("", max_length=500)

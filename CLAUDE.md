@@ -56,9 +56,10 @@ esg/
       └─ src/
          ├─ api/               # types.ts(Api 인터페이스), endpoints.ts, http/, mock/, index.ts(모드 전환)
          ├─ data/              # types.ts(테이블 형태 타입), seed.ts(mock 전용)
-         ├─ lib/               # sroi, difficulty, aggregate, menu(포털·메뉴), auth, theme, csv …
-         ├─ components/        # Layout(포털 탭·유틸바·메가메뉴), HeroBanner, SubPage, Guards, Dialog, DocMockupDialog(홈 문서 목업 보기 창), ui
-         ├─ pages/             # Home, Activities, ActivityDetail, Support, Verify, Login, Signup
+         ├─ lib/               # sroi, difficulty, aggregate, menu(포털·메뉴), auth, theme, csv, popup(openPopup·창 간 메시지), info …
+         ├─ components/        # Layout(포털 탭·유틸바·메가메뉴), HeroBanner, SubPage, Guards, Dialog, PopupShell(새 창 틀), ui
+         ├─ pages/             # Home, About(서비스 소개), Activities, ActivityDetail, Support, Verify, Login, Signup
+         │  ├─ popup/          # 새 브라우저 창 화면: DocMockupWindow, InfoWindow(약관·개인정보), RejectWindow(기록 반려), ApplicantWindow(신청자 봉사 활동 확인)
          │  ├─ youth/          # MyPage, Records, RecordNew, Resume
          │  └─ org/            # Dashboard, OrgActivities, ActivityForm, Reports(ESG 경영 보고서)
          └─ styles/            # index.css, original.css
@@ -96,8 +97,11 @@ esg/
 
 ## 백엔드 · 인증
 
-- 라우터: `/auth/*`(청년·기관 가입/로그인, refresh, logout), `PATCH /me`, 청년 `POST|DELETE /activities/{id}/applications`·`GET /me/applications`·`GET|POST /me/participations`·`GET|POST /me/resume`, `/org/*`(me, dashboard, activities CRUD·상태, participations 목록·approve·reject, demo/approve-review),
+- 라우터: `/auth/*`(청년·기관 가입/로그인, refresh, logout), `PATCH /me`, 청년 `POST|DELETE /activities/{id}/applications`·`GET /me/applications`·`GET|POST /me/participations`·`GET|POST /me/resume`, `/org/*`(me, dashboard, activities CRUD·상태, participations 목록·approve·reject, **applicants 목록·`POST /org/applications/{id}/records`(기관 직접 확인 → 승인/반려)**, demo/approve-review),
 - 신청·기록 규칙(mock과 동일): 신청은 GreenStep 공고·모집 중·마감일 전·정원 이내(공고 행 `FOR UPDATE`), 재신청은 같은 행을 APPLIED로, 취소는 활동 시작 전까지. 기록 제출은 유효 신청(APPLIED/시드의 APPROVED) 필요, 활동 기간 안·오늘 이전, 0.5시간 단위 내림 0.5~12h, 같은 날짜 중복(반려 제외) 409 → PENDING + 제출 시점 계산 행. 승인 시 approved_minutes = 내림 시간, verification_logs·record_attributions 갱신, 처리 담당자 기록. 반려 사유 필수
+- **GreenStep 공고 봉사 확인 = 기관이 직접 승인/반려** (사용자 지시, 2026-11-29): 청년은 신청만, 기록은 내지 않음. 기관 대시보드 「신청자 봉사 활동 확인」(자기 기관 GreenStep 공고의 유효한 신청 목록, `GET /org/applicants`) → 「활동 확인」 새 창(`/popup/org/applicant/:applicationId`)에서 활동일·시작·종료 시간 입력 후 **승인**(바로 APPROVED → 청년 기록·이력서 발급 대상·기관 집계 반영) 또는 **반려**(사유 필수, REJECTED). 서버 `POST /org/applications/{id}/records` = `records.py new_participation`(청년 제출과 같은 검사·스냅샷, 메모 "기관 담당자 확인 기록") + `org.py _decide`. 신청 행 `FOR UPDATE`. 한 신청에 여러 회차 승인 가능(같은 날짜 중복 409). mock 동일(`newParticipation`). 「승인 대기 기록」 표는 대기 기록이 있을 때만 표시(서버 API로 청년이 제출한 기록용)
+  - 2026-11-29 실제 화면으로 검증: 청년 신청 클릭 → 기관 「활동 확인」(실제 마우스 클릭 → 새 창) → 승인 → 창 닫힘·대시보드 갱신·토스트 → 청년 이력서 1건 반영·발급, DB 각 테이블 확인. 반려·중복·미래·기간 밖·12시간 초과·청년 토큰 거부 확인 후 테스트 데이터 삭제
+  - 팝업 차단으로 현재 탭에서 열린 경우 `closePopup()`이 닫는 대신 이전 화면으로 돌아감
 - **활동 기록 제출 화면은 1365 활동확인서 기록만** (사용자 지시, 2026-11-27): `RecordNew.tsx`에서 GreenStep 공고 기록 탭·폼과 메모 입력 제거, MyPage 신청 목록의 「기록 제출」 버튼 제거. 서버의 GreenStep 기록 제출 API(`POST /me/participations`)는 남아 있으나 화면에서 쓰지 않음
   - 첨부 버튼: 브라우저 기본 '파일 선택' 대신 원본 디자인 버튼 「활동확인서 첨부」 + 선택한 파일명·크기 + 「빼기」(실제 input은 `sr-only`)
   - 서버 `POST /me/participations/external` (multipart: activityTitle, orgName, category, date, startTime, endTime, certificate): PDF·JPG·PNG, 5MB, **확장자 + 파일 앞부분 시그니처** 확인, 같은 날 같은 활동명 중복 409. activity_id NULL · record_source `1365` · PENDING(화면 EXTERNAL_PENDING) · verification_method `OFFICIAL_SITE` · 가중치 1.0. 파일은 `UPLOAD_DIR`(Docker 볼륨 `uploads` → `/data/uploads`)의 `evidence/{participation_id}/{임의hex}.{ext}` — 원래 파일명은 경로에 안 씀, 웹으로 서비스 안 함. `.gitignore`에 `uploads/`
@@ -132,8 +136,10 @@ esg/
 - 봉사 이력서: A4, 확인번호, `/verify`에서 진위 조회
   - 디자인 원본 `청년 봉사 이력서.html`(레포 최상위, 공개 제외 대상) → `pages/youth/Resume.tsx` `ResumeSheets` + `styles/resume.css`(`.rs-` 접두사, 항상 라이트). 제1면 인적사항·SROI 요약·분야별 비중·수행 업무 3열, 제2면~ 「04. 기관 승인 봉사활동 기록」 = **승인 기록 한 건 = 카드 한 장**(`ResumeDoc.records`, 활동일순, 한 면 5장, 마지막 면은 최대 4장 + 합계 줄). 카드의 장소·기관 유형·업무는 `records[].activityId`로 `activities`(공고별 묶음)에서 가져옴. 마지막 면에 증명 문구 + 주홍 직인. 별도 전체 내역 표(05)는 두지 않음. `records` 도입 전 발급본은 공고별 묶음 카드(한 면 4장)로 표시(새로 발급하면 기록별). 「PDF 저장·인쇄」 버튼 있음(실제 발급 문서라 인쇄 허용)
   - 원본 대비 변경: 생년월일·연락처·담당자 이름·기관 전화 제외(DB에 없음), QR → 확인번호 + `/verify`, ESG 영역(S/E/G) → GreenStep 4개 분야, 제출 목적·증빙 필터·CSV 제외
+  - 2026-11-29 사용자 지시: 오른쪽 위 「집계기준」 행·01 「희망 분야」 배지 제거, 문구의 "(APPROVED)" 제거, 마지막 면 외 모든 면 왼쪽 아래 = "GreenStep : 청년의 실천을, 사회적 가치로", 마지막 면 표준 단가 괄호(금액)·확인번호 안내 줄 제거, 직인 = **"홍길동인"** 고정(2×2), 화면 아래 PDF 저장 안내 문구 제거. 홈 목업 `resume.html`도 같게
+  - **03 수행 업무 = 청년이 고른 대표 활동 3개**: 발급할 때만 선택(바꾸려면 새로 발급, 사용자 선택). `ResumeDoc.featured`(키 = 공고 id, 공고 없으면 "활동명|기관명", `resumeActivityKey` ↔ 서버 `_activity_key`), `POST /me/resume {featured}` → 없는 키 버림·최대 3. 비었으면 승인 시간 상위 3개(`resumeFeatured`). 기본 선택 = 직전 발급본 선택 → 없으면 상위 3개
   - 집계 규칙은 서버 `routers/youth.py _build_resume` ↔ mock `lib/resume.ts buildResumeDoc` 동기 유지. 요약 문구·분야 비중은 발급본에서 화면이 계산(`resumeSummary`, `resumeByCategory`)
-- **홈 문서 목업**: 「함께한 시간은 얼마의 가치가 될까요?」의 봉사 이력서 / ESG 경영 보고서 버튼 → 보기 창(`DocMockupDialog`, iframe)으로 `public/mockups/` 목업 표시. 보고서는 A안(Ocean Corporate)·B안(Editorial Mono)·C안(Swiss Grid) 탭. 원본 디자인은 `mokup/`(이력서 HTML, 보고서 PDF). **보기 전용 — 인쇄·다운로드 기능 없음**(`@media print` 숨김). 수치는 `greenstep-data.js`의 DB 테이블 형태 예시 행에서 집계(김지원 이력서, 성남 이웃돌봄복지관 2026 보고서). ESG 등급·연락처는 넣지 않음
+- **홈 문서 목업**: 「함께한 시간은 얼마의 가치가 될까요?」의 봉사 이력서 / ESG 경영 보고서 버튼 → 새 브라우저 창(`/popup/mockup?kind=resume|report&v=a|b|c`, `pages/popup/DocMockupWindow.tsx`, iframe)으로 `public/mockups/` 목업 표시. 보고서는 A안(Ocean Corporate)·B안(Editorial Mono)·C안(Swiss Grid) 탭. 원본 디자인은 `mokup/`(이력서 HTML, 보고서 PDF). **보기 전용 — 인쇄·다운로드 기능 없음**(`@media print` 숨김). 수치는 `greenstep-data.js`의 DB 테이블 형태 예시 행에서 집계(김지원 이력서, 성남 이웃돌봄복지관 2026 보고서). ESG 등급·연락처는 넣지 않음
 - ESG 경영 보고서: 미리보기(워터마크) → "결제 완료"(데모) → 발행, 확인번호 `GS-YYYY-xxxx-XXXX` → `/verify`. 발행 후 수정 = 새 버전(본문·디자인 복사, PAID로 시작)
   - 디자인: 원본 PDF(레포 최상위 `ESG_경영보고서_A/B/C안_*.pdf`, 공개 제외) 3종을 `components/ReportDocument.tsx` + `styles/report.css`(접두사 `er-`/`ea-`/`eb-`/`ec-`)로 이식. 가로형 A4 3면(297×210mm, 인쇄 `@page er-landscape` 가로) — 1면 표지 · 2면 인사말+하이라이트 6지표 · 3면 월별·분야별·활동별·내년 계획. 기관이 보고서마다 A/B/C 선택(`theme`, 예전 teal/green/navy 대체 — mock 예전 저장분은 A로 보정). 시안 웹 글꼴은 보고서 화면에서만 CDN 주입
   - 본문 → 자리: 기관 소개(intro) → 표지 소개문, 인사말 제목·인사말·서명 → 2면, 주요 활동과 성과 → 3면 리드(비우면 승인 기록 수치로 자동 문장), 내년 계획 → 로드맵(줄마다 "시기 | 내용", 최대 4~6줄). 데이터 가공은 `lib/report.ts buildReportView`
@@ -146,7 +152,8 @@ esg/
 ## 확정된 UI 결정
 
 - **포털 분리**: 유틸바 왼쪽에 1365자원봉사포털/기부포털 같은 탭 `Green청년` / `Green기관`. 포털은 경로로 판정(`lib/menu.ts` `portalOfPath`), 공통 화면은 기관 세션일 때만 직전 포털 유지(sessionStorage `greenstep-portal`), 아니면 Green청년
-  - Green청년 메뉴: 봉사활동 찾기 · 봉사 이력서 · 고객지원
+  - Green청년 메뉴: 서비스 소개 · 봉사활동 찾기 · 봉사 이력서 · 고객지원
+  - **서비스 소개** `/about` (README·노션 기획서 기준, 옛 명칭·채용 연계 제외): 서비스 개요 · 사회적 가치 산정(`?tab=sroi`) · 이용 가이드(`?tab=guide`). 고객지원의 이용 가이드는 여기로 옮김(옛 `/support?tab=guide` → 리다이렉트). 푸터 「서비스 소개」·홈 「이용 방법 보기」도 여기로. `/about`은 공통 화면(포털 판정 null), 메뉴는 Green청년에만
   - Green기관 메뉴: 기관 대시보드 · 활동 관리 · ESG 경영 보고서 · 고객지원
   - Green기관 탭: 로그인 안 했으면 `/org/login`, 기관 로그인 상태면 `/org`
   - **기관 포털 완전 분리**: Green기관 상단 메뉴는 **기관 회원 로그인 후에만** 보인다 (`Layout` `bare = portal==='ORG' && !기관세션`). 로그인 전 `/org/*` 기관 전용 화면은 `/org/login?next=`로 리다이렉트(`RequireRole`). 공통 화면(고객지원·확인번호 조회)은 기관 세션이 없으면 항상 Green청년으로 표시
@@ -158,7 +165,10 @@ esg/
 - **유틸바 오른쪽**: 다크모드 스위치(로그인 왼쪽) · 로그인 · 회원가입 (유틸바의 "기관 로그인" 링크는 제거). 로그인 후 `김지원님 · 마이페이지`(청년 → `/me`), `담당자명님 · 마이페이지`(기관 → `/org`)
 - 마이페이지는 봉사 이력서 메뉴에서 제거, 유틸바에서만 진입
 - 메가메뉴: hover 시 하위 메뉴 열이 각 메뉴 바로 아래 정렬. 메가메뉴 안의 "청년/기관 회원 전용" 라벨 제거
-- 메인 배너: 폭은 메뉴와 같은 **1200px 컨테이너**, 3장 자동 전환, 검색 영역과 겹치지 않음
+- 메인 배너: **화면 너비 가득(와이드)**, 높이 480px, 글·버튼은 1200px 컨테이너 안. 3장 자동 전환, 검색 영역과 겹치지 않음 (2026-11-29 1200px 박스 → 와이드로 되돌림)
+- **새 창 = 진짜 브라우저 창** (`lib/popup.ts openPopup`, `/popup/*` 경로는 Layout 없이 `PopupShell`): 홈 문서 목업, 푸터 이용약관·개인정보 안내, 기관 대시보드 기록 반려 사유. 반려 창은 반려 후 `postMessage`로 대시보드에 알려 새로고침하고 닫힘. 마이페이지 프로필 수정은 모달 유지(사용자 선택). mock DB는 다른 창 저장 시 `storage` 이벤트로 캐시 무효화
+- 활동 상세: 「사회적 가치 산정 기준」 표 제거, 「1회 참여 시 예상 사회적 가치」 패널은 스크롤 따라오지 않음(sticky 제거)
+- 푸터의 "시연용 웹입니다…" 문구 제거
 - **사진 기능 전체 제거**: 공고 목록·상세·등록 폼에 사진 없음 (배너 사진만 유지)
 - **채용정보 메뉴·기능 제거**, 채용 공고 ↔ 이력서 연동 없음 (채용 API 계획 폐기)
 - 기관 공고 등록 폼 필드는 `activities` / `activity_details` 컬럼과 1:1
@@ -203,10 +213,14 @@ esg/
    - 공고 목록 기준: **인기** = 조회수(`activity_details.view_count`, 상세 열 때마다 +1), 모집 중 우선 / **마감 임박** 카드 배지 = 모집 마감일 3일 이내, 메뉴·홈 탭·체크박스 = 7일 이내(기준이 둘로 갈려 있음 — 통일 여부 미결정)
    - 테스트로 올라온 공고 "김미점 밥먹이기"는 사용자 요청으로 삭제
 
+9. 웹 개선 요청 반영 (2026-11-29) — 서비스 소개 메뉴, 이력서 대표 업무 선택·문구 정리, 와이드 배너, 진짜 새 창, 활동 상세 산정 기준 제거
+10. 기관 직접 봉사 확인 (2026-11-29) — 9·10을 한 커밋으로 반영 (마이그레이션 없음, 이력서 대표 활동은 snapshot JSONB `featured`)
+   - 신청자 봉사 활동 확인 → 승인 시 바로 이력서 반영, 안내 문구(홈 STEP·배너·서비스 소개·공고 상세) "기록 제출" → "봉사 참여 · 기관 승인"
+
 ## 앞으로의 방향 (다음 단계 후보)
 
 - 봉사 이력서 문구 템플릿 개선 (대기 중 — 활동 요약·03 수행 업무를 DB 값으로 자동 작성하는 문장 틀. AI 모델 없이 구현 가능), 공지·FAQ 서버
-- (검증 주체 확정 후) 1365 확인서 승인 화면·API — 지금은 승인 경로가 없어 새 기록이 이력서·보고서에 들어갈 길이 없음
+- (검증 주체 확정 후) 1365 확인서 승인 화면·API — GreenStep 공고는 기관 직접 확인으로 이력서까지 이어지지만, 1365 기록은 아직 승인 경로가 없음
 - 「마감 임박」 기준 통일(3일/7일), 인기 산정에 신청자 수 반영 여부
 - 1365 분야 분류 키워드 개선 (현재 대부분 "생활·환경"으로 쏠림)
 - compose 워커 `env_file`을 `required: false`로 (`.env` 없어도 웹·DB 기동)

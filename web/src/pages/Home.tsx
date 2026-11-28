@@ -4,7 +4,7 @@ import { api } from '../api';
 import type { ActivityQuery, Category, Region } from '../data/types';
 import { Icon } from '../components/Icon';
 import { HeroBanner } from '../components/HeroBanner';
-import { DocMockupDialog, type MockupKind } from '../components/DocMockupDialog';
+import { openPopup } from '../lib/popup';
 import { ActivityCard, Calculator, Empty, ErrorBox, Loading } from '../components/ui';
 import { useAsync } from '../lib/useAsync';
 import { useSaved } from '../lib/saved';
@@ -23,7 +23,6 @@ export default function Home() {
   const [category, setCategory] = useState<Category | ''>('');
   const [keyword, setKeyword] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
-  const [mockup, setMockup] = useState<MockupKind | null>(null);
 
   const query: ActivityQuery =
     filter === 'all' ? { sort: 'recommended', pageSize: 6 } : filter === 'closing' ? { sort: 'deadline', closingWithinDays: 7, pageSize: 6 } : { category: filter, sort: 'recommended', pageSize: 6 };
@@ -177,8 +176,8 @@ export default function Home() {
                 <span className="step-number">STEP 02</span>
                 <Icon name="file" />
               </div>
-              <h3>활동 기록 제출하기</h3>
-              <p>참여한 날짜와 시간을<br />활동 기록으로 남깁니다.</p>
+              <h3>봉사활동 참여하기</h3>
+              <p>신청한 날짜에 참여하고<br />기관에서 활동 시간을 확인받습니다.</p>
             </div>
             <div className="step">
               <div className="step-top">
@@ -186,7 +185,7 @@ export default function Home() {
                 <Icon name="shield" />
               </div>
               <h3>기관 확인·승인</h3>
-              <p>주최 기관이 기록을 확인하고<br />승인 또는 반려합니다.</p>
+              <p>주최 기관이 활동을 확인하고<br />승인 또는 반려합니다.</p>
               <span className="step-tag">
                 <Icon name="check" small />
                 승인된 기록만 반영
@@ -214,8 +213,8 @@ export default function Home() {
           </h2>
           <p>GreenStep은 활동 시간과 분야별 단가, 가중치를 바탕으로 사회적 가치를 추정합니다. 같은 기록이 청년의 이력이 되고, 기관의 성과가 됩니다.</p>
           <div className="document-links">
-            {/* 누르면 디자인 목업 보기 창 (보기 전용) */}
-            <button type="button" className="document-link" onClick={() => setMockup('resume')} aria-haspopup="dialog">
+            {/* 누르면 새 브라우저 창으로 디자인 목업 보기 (보기 전용) */}
+            <button type="button" className="document-link" onClick={() => openPopup('/popup/mockup?kind=resume', 'greenstep-mockup', { width: 1100, height: 900 })}>
               <span className="document-icon">
                 <Icon name="file" />
               </span>
@@ -225,7 +224,7 @@ export default function Home() {
               </span>
               <Icon name="arrow" />
             </button>
-            <button type="button" className="document-link" onClick={() => setMockup('report')} aria-haspopup="dialog">
+            <button type="button" className="document-link" onClick={() => openPopup('/popup/mockup?kind=report&v=a', 'greenstep-mockup', { width: 1320, height: 900 })}>
               <span className="document-icon">
                 <Icon name="chart" />
               </span>
@@ -239,7 +238,6 @@ export default function Home() {
         </div>
         <Calculator />
       </section>
-      <DocMockupDialog kind={mockup} onClose={() => setMockup(null)} />
 
       <section className="container impact" aria-labelledby="impact-title">
         <div className="impact-heading">
@@ -289,7 +287,7 @@ export default function Home() {
               </Link>
             ))}
           </div>
-          <Link className="text-button support-link" to="/support?tab=guide">
+          <Link className="text-button support-link" to="/about?tab=guide">
             처음 이용하시나요? 이용 방법 보기
             <Icon name="arrow" small />
           </Link>

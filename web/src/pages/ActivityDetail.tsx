@@ -3,12 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { SubPage } from '../components/SubPage';
 import { Icon } from '../components/Icon';
-import { Calculator, ErrorBox, Loading, WeightBadge, ActivityStatusBadge } from '../components/ui';
+import { Calculator, ErrorBox, Loading, ActivityStatusBadge } from '../components/ui';
 import { errorMessage, useAsync } from '../lib/useAsync';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
 import { useSaved } from '../lib/saved';
-import { CATEGORY_META, rateOf, socialValue, WEIGHT_RULES } from '../lib/sroi';
+import { CATEGORY_META, rateOf, socialValue } from '../lib/sroi';
 import { dateDot, daysUntil, dday, period, won } from '../lib/format';
 
 export default function ActivityDetail() {
@@ -42,7 +42,7 @@ export default function ActivityDetail() {
         notify('신청을 취소했습니다.');
       } else {
         await api.applications.apply(a.id);
-        notify('신청했습니다. 활동 후 마이페이지에서 기록을 제출하세요.');
+        notify('신청했습니다. 활동 후 기관이 활동을 확인·승인하면 봉사 이력서에 반영됩니다.');
       }
       reload();
     } catch (e) {
@@ -121,46 +121,10 @@ export default function ActivityDetail() {
             </>
           )}
 
-          <h3 className="mb-3 mt-8 text-lg font-bold">사회적 가치 산정 기준</h3>
-          <div className="panel">
-            <div className="flex flex-wrap items-center gap-2">
-              <WeightBadge status={a.weightStatus} weight={a.weight} />
-              {a.difficultyReason && <span className="text-[14px] text-muted">{a.difficultyReason}</span>}
-            </div>
-            <table className="table mt-4">
-              <thead>
-                <tr>
-                  <th>가산 항목</th>
-                  <th className="num">가산</th>
-                  <th>적용</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(Object.keys(WEIGHT_RULES) as (keyof typeof WEIGHT_RULES)[]).map((k) => (
-                  <tr key={k}>
-                    <td>{WEIGHT_RULES[k].label}</td>
-                    <td className="num">+{WEIGHT_RULES[k].add}</td>
-                    <td>
-                      {!WEIGHT_RULES[k].active ? (
-                        <span className="text-muted">기준 확정 전 (보류)</span>
-                      ) : a.weightFlags[k] ? (
-                        <span className="st st-green">적용</span>
-                      ) : k === 'difficulty' && a.weightStatus === 'CANDIDATE' ? (
-                        <span className="st st-warn">후보 · 운영자 확인 전 미적용</span>
-                      ) : (
-                        <span className="text-muted">해당 없음</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="mt-3 text-[13px] text-muted">가중치는 운영자만 설정하며, 기록을 제출한 시점의 단가·가중치로 고정됩니다.</p>
-          </div>
         </div>
 
         <aside className="flex flex-col gap-4">
-          <div className="panel" style={{ position: 'sticky', top: 16 }}>
+          <div className="panel">
             <p className="text-[14px] text-muted">1회 참여 시 예상 사회적 가치</p>
             <p className="mt-1 text-[32px] font-bold">
               {won(value)}
@@ -170,7 +134,7 @@ export default function ActivityDetail() {
               {a.hoursPerSession}시간 × {won(rateOf(a.category))}원 × {a.weight.toFixed(1)}
             </p>
             <div className="mt-5">{cta}</div>
-            {a.applied && <p className="mt-3 text-[13px] text-green">✓ 신청 완료 · 활동 후 「활동 기록 제출」에서 기록을 남겨 주세요.</p>}
+            {a.applied && <p className="mt-3 text-[13px] text-green">✓ 신청 완료 · 활동 후 기관이 활동을 확인·승인하면 봉사 이력서에 바로 반영됩니다.</p>}
             <button
               className="button secondary mt-3 w-full"
               onClick={() => notify(saved.toggle(a.id) ? '관심 활동에 저장했습니다.' : '관심 활동에서 삭제했습니다.')}

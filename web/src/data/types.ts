@@ -229,6 +229,25 @@ export interface ApplicationView extends Application {
   activity: Activity;
 }
 
+/** 기관 화면 「신청자 활동 확인」 한 줄 — 자기 기관 GreenStep 공고의 유효한 신청 + 기록 현황 */
+export interface OrgApplicant {
+  applicationId: ID;
+  activityId: ID;
+  activityTitle: string;
+  category: Category;
+  userId: ID;
+  userName: string;
+  appliedAt: ISODateTime;
+  activityStartDate: ISODate | null;
+  activityEndDate: ISODate | null;
+  hoursPerSession: number;
+  approvedCount: number;
+  approvedHours: number;
+  rejectedCount: number;
+  pendingCount: number;
+  lastDate: ISODate | null; // 마지막 기록(반려 제외) 활동일
+}
+
 /* ───────── 활동 기록 (participations) — 모든 결과의 원천 ───────── */
 
 export type ParticipationStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXTERNAL_PENDING';
@@ -341,6 +360,8 @@ export interface ResumeDoc {
   participationIds: ID[]; // 반영된 기록 (재발급 안내용)
   /** 승인 기록 전체 (날짜순). 이 항목이 생기기 전 발급본에는 빈 목록 */
   records: ResumeRecord[];
+  /** 「03. 수행 업무」에 넣을 대표 활동 (청년이 발급할 때 고름, 최대 3개, resumeActivityKey 값). 비었으면 승인 시간 상위 3개 */
+  featured?: string[];
 }
 
 /* ───────── ESG 경영 보고서 (csr_reports + snapshots) ───────── */

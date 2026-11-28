@@ -22,7 +22,7 @@ const SLIDES: Slide[] = [
     highlight: '사회적 가치',
     desc: '나에게 맞는 봉사를 찾고, 함께한 시간을 기록하세요. 검증된 활동은 사회적 가치와 봉사 이력서로 이어집니다.',
     cta: { label: '나에게 맞는 봉사활동 찾기', to: '/activities' },
-    steps: ['활동 신청', '기록 제출', '기관 검증'],
+    steps: ['활동 신청', '봉사 참여', '기관 승인'],
   },
   {
     image: '/images/education.png',

@@ -6,8 +6,10 @@
 """
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import models as m
@@ -122,3 +124,62 @@ def participation_out(p: m.Participation, calc: m.SocialValueCalculation | None)
 def participations_out(db: Session, rows: list[m.Participation]) -> list[s.ParticipationOut]:
     calcs = latest_calcs(db, [p.participation_id for p in rows])
     return [participation_out(p, calcs.get(p.participation_id)) for p in rows]
+
+
+# ───────── GreenStep 공고 기록 만들기 (청년 제출 · 기관 직접 확인 공통) ─────────
+
+
+def current_rule(db: Session) -> m.ValuationRule:
+    rule = db.scalar(select(m.ValuationRule).order_by(m.ValuationRule.version.desc()).limit(1))
+    if rule is None:
+        raise HTTPException(500, "사회적 가치 산정 기준(valuation_rules)이 없습니다.")
+    return rule
+
+
+def new_participation(
+    db: Session, a: m.Activity, app: m.Application, d: date, start_time: str, end_time: str, note: str = ""
+) -> m.Participation:
+    """검사(활동 기간 안 · 오늘 이전 · 0.5~12시간 · 같은 날짜 중복 없음) 후 PENDING 기록 생성 (commit 은 호출한 쪽)
+    participations + participation_details + record_attributions + social_value_calculations(이 시점 단가·가중치 스냅샷)"""
+    if d > today_kst():
+        raise HTTPException(400, "미래 날짜의 기록은 만들 수 없습니다.")
+    if (a.activity_start_date and d < a.activity_start_date) or (a.activity_end_date and d > a.activity_end_date):
+        raise HTTPException(400, f"활동 기간({a.activity_start_date} ~ {a.activity_end_date}) 안의 날짜를 선택해 주세요.")
+    start = at_kst(d, time.fromisoformat(start_time))
+    end = at_kst(d, time.fromisoformat(end_time))
+    mins = minutes_between(start, end)
+    if not 30 <= mins <= 12 * 60:
+        raise HTTPException(400, "활동 시간은 0.5~12시간이어야 합니다.")
+
+    # 같은 날짜에 반려되지 않은 기록이 이미 있으면 중복
+    day_start = at_kst(d, time(0, 0))
+    dup = db.scalar(
+        select(func.count()).select_from(m.Participation).where(
+            m.Participation.user_id == app.user_id, m.Participation.activity_id == a.activity_id,
+            m.Participation.status != "REJECTED",
+            m.Participation.started_at >= day_start, m.Participation.started_at < day_start + timedelta(days=1),
+        )
+    )
+    if dup:
+        raise HTTPException(409, "같은 날짜의 기록이 이미 있습니다.")
+
+    p = m.Participation(
+        user_id=app.user_id, activity_id=a.activity_id, application_id=app.application_id,
+        started_at=start, ended_at=end, record_source="GREENSTEP", status="PENDING",
+        verification_method="ORG_APPROVAL", verification_status="PENDING",
+    )
+    p.details = m.ParticipationDetail(note=note.strip())
+    db.add(p)
+    db.flush()
+    db.add(m.RecordAttribution(
+        participation_id=p.participation_id, organization_id=a.organization_id, attribution_status="PENDING", attribution_basis="담당자 승인",
+    ))
+    # 기록 시점 스냅샷: 분야 단가 × 공고 가중치 (운영자 확인 전 후보는 1.0)
+    rate = CATEGORY_RATE[a.category]
+    weight = a.details.weight if a.details else Decimal("1.0")
+    db.add(m.SocialValueCalculation(
+        participation_id=p.participation_id, rule_id=current_rule(db).rule_id,
+        hourly_rate_snapshot=Decimal(rate), weight_snapshot=weight,
+        estimated_value_krw=Decimal(round(mins / 60 * rate * float(weight))),
+    ))
+    return p

@@ -1,4 +1,10 @@
-"""기관 API (/api/v1/org) — 기관 정보, 공고(activities + activity_details) 등록·수정, 활동 기록 승인·반려, 대시보드"""
+"""기관 API (/api/v1/org) — 기관 정보, 공고(activities + activity_details) 등록·수정, 활동 기록 승인·반려, 대시보드
+
+봉사 활동 확인 흐름 (웹 화면 기준, 2026-11-29 사용자 지시)
+- 청년은 GreenStep 공고에 신청만 하고 기록을 따로 내지 않음
+- 기관 담당자가 「신청자 활동 확인」에서 신청자별로 활동일·시간을 적고 승인 또는 반려 (POST /org/applications/{id}/records)
+- 승인된 기록은 곧바로 청년 기록·봉사 이력서 발급 대상·기관 집계에 반영
+"""
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -12,7 +18,7 @@ from app.config import settings
 from app.db import get_db
 from app.deps import OrgContext, activity_out, org_out, own_activity, parse_uuid, require_org, require_org_any
 from app.domain import REGION_CODE, judge_difficulty
-from app.records import latest_calcs, minutes, participation_out, participations_out
+from app.records import kst, latest_calcs, minutes, new_participation, participation_out, participations_out
 
 router = APIRouter(prefix="/org")
 
@@ -231,6 +237,70 @@ def reject(participation_id: str, body: s.RejectIn, ctx: OrgContext = Depends(re
     if not reason:
         raise HTTPException(400, "반려 사유를 입력해 주세요.")
     return _decide(db, ctx, _own_record(db, ctx, participation_id), approve=False, reason=reason)
+
+
+# ───────── 신청자 활동 확인 (기관이 직접 기록 → 승인 / 반려) ─────────
+
+ACTIVE_APP = ("APPLIED", "APPROVED")  # 유효한 신청 (APPROVED 는 예전 시드 데이터) — routers/youth.py 와 같음
+
+
+@router.get("/applicants", response_model=list[s.OrgApplicantOut])
+def list_applicants(ctx: OrgContext = Depends(require_org), db: Session = Depends(get_db)):
+    """자기 기관 GreenStep 공고의 유효한 신청 + 신청별 기록 현황 (최근 신청순)"""
+    rows = db.execute(
+        select(m.Application, m.User.name)
+        .join(m.Activity, m.Activity.activity_id == m.Application.activity_id)
+        .join(m.User, m.User.user_id == m.Application.user_id)
+        .where(
+            m.Activity.organization_id == ctx.org.organization_id, m.Activity.source_type == "GREENSTEP",
+            m.Application.status.in_(ACTIVE_APP),
+        )
+        .order_by(m.Application.applied_at.desc())
+    ).unique().all()
+    if not rows:
+        return []
+    recs = list(db.scalars(select(m.Participation).where(
+        m.Participation.application_id.in_([app.application_id for app, _ in rows]), m.Participation.status != "DRAFT",
+    )))
+    out = []
+    for app, name in rows:
+        mine = [p for p in recs if p.application_id == app.application_id]
+        approved = [p for p in mine if p.status == "APPROVED"]
+        live = [kst(p.started_at).date() for p in mine if p.status != "REJECTED"]
+        a = app.activity
+        out.append(s.OrgApplicantOut(
+            application_id=str(app.application_id), activity_id=str(a.activity_id), activity_title=a.title, category=a.category,
+            user_id=str(app.user_id), user_name=name, applied_at=app.applied_at,
+            activity_start_date=a.activity_start_date, activity_end_date=a.activity_end_date,
+            hours_per_session=float(a.details.hours_per_session) if a.details else 0,
+            approved_count=len(approved), approved_hours=sum(minutes(p) for p in approved) / 60,
+            rejected_count=sum(1 for p in mine if p.status == "REJECTED"),
+            pending_count=sum(1 for p in mine if p.status == "PENDING"),
+            last_date=max(live) if live else None,
+        ))
+    return out
+
+
+@router.post("/applications/{application_id}/records", response_model=s.ParticipationOut, status_code=201)
+def record_for_applicant(application_id: str, body: s.OrgRecordIn, ctx: OrgContext = Depends(require_org), db: Session = Depends(get_db)):
+    """신청한 청년의 활동(활동일·시간)을 기관이 확인해 기록을 만들고 바로 승인 또는 반려"""
+    reason = body.reason.strip()
+    if not body.approve and not reason:
+        raise HTTPException(400, "반려 사유를 입력해 주세요.")
+    # 같은 신청을 두 담당자가 동시에 처리해 같은 날짜 기록이 두 번 생기지 않도록 신청 행 잠금
+    app = db.scalars(
+        select(m.Application).where(m.Application.application_id == parse_uuid(application_id)).with_for_update(of=m.Application)
+    ).unique().first()
+    if app is None or app.status not in ACTIVE_APP:
+        raise HTTPException(404, "신청 내역을 찾을 수 없습니다.")
+    a = app.activity
+    if a.organization_id != ctx.org.organization_id:
+        raise HTTPException(403, "다른 기관 공고의 신청입니다.")
+    if a.source_type != "GREENSTEP":
+        raise HTTPException(400, "GreenStep 공고의 신청만 확인할 수 있습니다.")
+    p = new_participation(db, a, app, body.date, body.start_time, body.end_time, note="기관 담당자 확인 기록")
+    db.flush()
+    return _decide(db, ctx, p, approve=body.approve, reason=reason or None)
 
 
 # ───────── 대시보드 (기관 승인 기록만 집계) ─────────

@@ -31,6 +31,8 @@ export const EP = {
     participations: '/org/participations', // GET ?status
     approve: (id: string) => `/org/participations/${id}/approve`, // POST
     reject: (id: string) => `/org/participations/${id}/reject`, // POST {reason}
+    applicants: '/org/applicants', // GET → OrgApplicant[]
+    applicantRecord: (applicationId: string) => `/org/applications/${applicationId}/records`, // POST OrgRecordInput → 기록 생성 + 승인/반려
   },
   reports: {
     summary: '/org/reports/summary', // GET ?year → ReportSnapshot (실시간 집계)

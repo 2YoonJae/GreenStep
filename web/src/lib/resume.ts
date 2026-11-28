@@ -1,4 +1,21 @@
 import type { Activity, Category, Organization, Participation, ResumeActivity, ResumeDoc, User } from '../data/types';
+
+/** 03 수행 업무 대표 활동 수 */
+export const FEATURED_MAX = 3;
+
+/** 이력서 활동 묶음의 키 — 공고 id, 공고가 없는 외부 기록은 "활동명|기관명" (서버 youth.py _activity_key 와 같은 규칙) */
+export function resumeActivityKey(a: { activityId: string | null; title: string; orgName: string }): string {
+  return a.activityId ?? `${a.title}|${a.orgName}`;
+}
+
+/** 03 수행 업무에 넣을 활동 — 발급 때 고른 대표 활동(고른 순서), 없으면 승인 시간 상위 3개 */
+export function resumeFeatured(doc: ResumeDoc): ResumeActivity[] {
+  const picked = (doc.featured ?? [])
+    .map((k) => doc.activities.find((a) => resumeActivityKey(a) === k))
+    .filter((a): a is ResumeActivity => !!a)
+    .slice(0, FEATURED_MAX);
+  return picked.length > 0 ? picked : [...doc.activities].sort((a, b) => b.hours - a.hours).slice(0, FEATURED_MAX);
+}
 import { CATEGORIES, CATEGORY_META } from './sroi';
 import { num, pct, won } from './format';
 
@@ -13,6 +30,7 @@ export function buildResumeDoc(input: {
   records: Participation[]; // 이 청년의 모든 기록
   activities: Activity[];
   organizations: Organization[];
+  featured?: string[]; // 03 수행 업무 대표 활동 키
 }): ResumeDoc {
   const { records } = input;
   const approved = records.filter((p) => p.status === 'APPROVED').sort((a, b) => a.date.localeCompare(b.date));
@@ -56,6 +74,8 @@ export function buildResumeDoc(input: {
   });
   cards.sort((a, b) => a.firstDate.localeCompare(b.firstDate));
 
+  const keys = new Set(cards.map(resumeActivityKey));
+  const featured = [...new Set(input.featured ?? [])].filter((k) => keys.has(k)).slice(0, FEATURED_MAX);
   const totalHours = cards.reduce((s, c) => s + c.hours, 0);
   const weightedHours = cards.filter((c) => c.weight > 1).reduce((s, c) => s + c.hours, 0);
   return {
@@ -74,6 +94,7 @@ export function buildResumeDoc(input: {
     periodStart: cards.reduce((m, c) => (c.firstDate < m ? c.firstDate : m), cards[0]?.firstDate ?? ''),
     periodEnd: cards.reduce((m, c) => (c.lastDate > m ? c.lastDate : m), cards[0]?.lastDate ?? ''),
     participationIds: approved.map((p) => p.id),
+    featured,
     records: approved
       .slice()
       .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime))

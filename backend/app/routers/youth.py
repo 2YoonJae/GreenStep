@@ -34,6 +34,8 @@ from app.deps import activity_out, parse_uuid, require_youth
 from app.domain import CATEGORY_RATE
 from app.records import (
     KST,
+    current_rule as _current_rule,
+    new_participation,
     at_kst,
     latest_calcs as _latest_calcs,
     minutes as _minutes,
@@ -147,62 +149,16 @@ def my_participations(user: m.User = Depends(require_youth), db: Session = Depen
     return participations_out(db, _my_records(db, user))
 
 
-def _current_rule(db: Session) -> m.ValuationRule:
-    rule = db.scalar(select(m.ValuationRule).order_by(m.ValuationRule.version.desc()).limit(1))
-    if rule is None:
-        raise HTTPException(500, "사회적 가치 산정 기준(valuation_rules)이 없습니다.")
-    return rule
-
-
 @router.post("/me/participations", response_model=s.ParticipationOut, status_code=201)
 def submit_participation(body: s.ParticipationIn, user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
+    """청년이 직접 제출 (서버 API만 — 웹 화면은 기관이 직접 확인하는 방식, routers/org.py record_for_applicant)"""
     a = db.get(m.Activity, parse_uuid(body.activity_id))
     if a is None or a.status == "DRAFT":
         raise HTTPException(404, "활동을 찾을 수 없습니다.")
     app = _my_application(db, user, a.activity_id)
     if app is None or app.status not in ACTIVE_APP:
         raise HTTPException(403, "신청한 활동만 기록을 제출할 수 있습니다.")
-    if body.date > today_kst():
-        raise HTTPException(400, "미래 날짜의 기록은 제출할 수 없습니다.")
-    if (a.activity_start_date and body.date < a.activity_start_date) or (a.activity_end_date and body.date > a.activity_end_date):
-        raise HTTPException(400, f"활동 기간({a.activity_start_date} ~ {a.activity_end_date}) 안의 날짜를 선택해 주세요.")
-    start = at_kst(body.date, time.fromisoformat(body.start_time))
-    end = at_kst(body.date, time.fromisoformat(body.end_time))
-    mins = minutes_between(start, end)
-    if not 30 <= mins <= 12 * 60:
-        raise HTTPException(400, "활동 시간은 0.5~12시간이어야 합니다.")
-
-    # 같은 날짜에 반려되지 않은 기록이 이미 있으면 중복
-    day_start = at_kst(body.date, time(0, 0))
-    dup = db.scalar(
-        select(func.count()).select_from(m.Participation).where(
-            m.Participation.user_id == user.user_id, m.Participation.activity_id == a.activity_id,
-            m.Participation.status != "REJECTED",
-            m.Participation.started_at >= day_start, m.Participation.started_at < day_start + timedelta(days=1),
-        )
-    )
-    if dup:
-        raise HTTPException(409, "같은 날짜의 기록이 이미 있습니다.")
-
-    p = m.Participation(
-        user_id=user.user_id, activity_id=a.activity_id, application_id=app.application_id,
-        started_at=start, ended_at=end, record_source="GREENSTEP", status="PENDING",
-        verification_method="ORG_APPROVAL", verification_status="PENDING",
-    )
-    p.details = m.ParticipationDetail(note=body.note.strip())
-    db.add(p)
-    db.flush()
-    db.add(m.RecordAttribution(
-        participation_id=p.participation_id, organization_id=a.organization_id, attribution_status="PENDING", attribution_basis="담당자 승인",
-    ))
-    # 제출 시점 스냅샷: 분야 단가 × 공고 가중치 (운영자 확인 전 후보는 1.0)
-    rate = CATEGORY_RATE[a.category]
-    weight = a.details.weight if a.details else Decimal("1.0")
-    db.add(m.SocialValueCalculation(
-        participation_id=p.participation_id, rule_id=_current_rule(db).rule_id,
-        hourly_rate_snapshot=Decimal(rate), weight_snapshot=weight,
-        estimated_value_krw=Decimal(round(mins / 60 * rate * float(weight))),
-    ))
+    p = new_participation(db, a, app, body.date, body.start_time, body.end_time, body.note)
     db.commit()
     db.refresh(p)
     return participation_out(p, _latest_calcs(db, [p.participation_id]).get(p.participation_id))
@@ -314,7 +270,17 @@ async def submit_external(
 # ───────── 봉사 이력서 ─────────
 
 
-def _build_resume(db: Session, user: m.User, confirm_no: str, issued_at: datetime) -> tuple[s.ResumeDocOut, int]:
+FEATURED_MAX = 3  # 03 수행 업무 대표 활동 수 (web/src/lib/resume.ts FEATURED_MAX)
+
+
+def _activity_key(card: s.ResumeActivityOut) -> str:
+    """이력서 활동 묶음 키 — 공고 id, 공고 없는 기록은 "활동명|기관명" (web resumeActivityKey 와 같은 규칙)"""
+    return card.activity_id or f"{card.title}|{card.org_name}"
+
+
+def _build_resume(
+    db: Session, user: m.User, confirm_no: str, issued_at: datetime, featured: list[str] | None = None
+) -> tuple[s.ResumeDocOut, int]:
     """승인 기록을 공고별로 묶어 이력서 내용을 만든다. (이력서, 총 승인 분)"""
     rows = _my_records(db, user)
     approved = sorted((p for p in rows if p.status == "APPROVED"), key=lambda p: p.started_at)
@@ -383,6 +349,9 @@ def _build_resume(db: Session, user: m.User, confirm_no: str, issued_at: datetim
             )
         )
 
+    keys = {_activity_key(c) for c in cards}
+    picked = [k for k in dict.fromkeys(featured or []) if k in keys][:FEATURED_MAX]
+
     total_hours = total_minutes / 60
     weighted_hours = sum(c.hours for c in cards if c.weight > 1)
     profile = user.profile
@@ -406,6 +375,7 @@ def _build_resume(db: Session, user: m.User, confirm_no: str, issued_at: datetim
         period_end=max(c.last_date for c in cards),
         participation_ids=[str(p.participation_id) for p in approved],
         records=records,
+        featured=picked,
     )
     return doc, total_minutes
 
@@ -429,11 +399,14 @@ def latest_resume(user: m.User = Depends(require_youth), db: Session = Depends(g
 
 
 @router.post("/me/resume", response_model=s.ResumeDocOut)
-def issue_resume(user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
+def issue_resume(
+    body: s.ResumeIssueIn | None = None, user: m.User = Depends(require_youth), db: Session = Depends(get_db)
+):
     issued_at = datetime.now(KST)
+    featured = body.featured if body else []
     for _ in range(5):  # 확인번호가 겹치면(드묾) 새 코드로 다시 시도
         confirm_no = _new_confirm_no(db, issued_at.year)
-        doc, minutes = _build_resume(db, user, confirm_no, issued_at)
+        doc, minutes = _build_resume(db, user, confirm_no, issued_at, featured)
         db.add(
             m.ResumeDocument(
                 user_id=user.user_id, confirm_no=confirm_no, total_minutes=minutes, total_value_krw=round(doc.total_value, 2),

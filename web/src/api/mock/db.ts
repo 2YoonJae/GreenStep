@@ -69,6 +69,13 @@ async function createSeedDb(): Promise<MockDb> {
 
 let cache: MockDb | null = null;
 
+// 다른 창(새 창으로 연 반려 화면 등)이 DB를 저장하면 이 창의 메모리 사본을 버리고 다시 읽음
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === DB_KEY || e.key === null) cache = null;
+  });
+}
+
 export async function db(): Promise<MockDb> {
   if (cache) return cache;
   try {

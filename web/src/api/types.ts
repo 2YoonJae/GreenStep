@@ -24,6 +24,7 @@ import type {
   Session,
   User,
   VerifyResult,
+  OrgApplicant,
 } from '../data/types';
 
 /**
@@ -68,6 +69,19 @@ export interface OrgSignupInput {
   manager: { name: string; email: string; password: string };
 }
 
+/** 기관이 신청자의 활동을 직접 확인 — 기록 생성과 동시에 승인 또는 반려(사유 필수) */
+export interface OrgRecordInput {
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:MM
+  endTime: string;
+  approve: boolean;
+  reason?: string;
+}
+
+export interface ResumeIssueInput {
+  featured?: string[];
+}
+
 export interface MeUpdateInput {
   name?: string;
   profile?: UserProfileInput;
@@ -110,7 +124,8 @@ export interface Api {
 
   resume: {
     latest(): Promise<ResumeDoc | null>;
-    issue(): Promise<ResumeDoc>;
+    /** featured: 03 수행 업무에 넣을 대표 활동 키(최대 3개, lib/resume.ts resumeActivityKey) */
+    issue(input?: ResumeIssueInput): Promise<ResumeDoc>;
   };
 
   me: {
@@ -131,6 +146,10 @@ export interface Api {
     participations(status?: ParticipationStatus): Promise<Participation[]>;
     approve(id: string): Promise<Participation>;
     reject(id: string, reason: string): Promise<Participation>;
+    /** 신청자 활동 확인 목록 (자기 기관 GreenStep 공고의 유효한 신청) */
+    applicants(): Promise<OrgApplicant[]>;
+    /** 신청자의 활동을 기관이 직접 기록 → 바로 승인(봉사 이력서·집계 반영) 또는 반려 */
+    recordForApplicant(applicationId: string, input: OrgRecordInput): Promise<Participation>;
     /** 데모 전용 — 운영자 심사 화면이 생기기 전까지 심사 승인을 흉내 (http: 서버 DEMO_MODE=true 일 때만) */
     demoApproveReview?(): Promise<Organization>;
   };
