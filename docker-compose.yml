@@ -8,8 +8,7 @@
 # 포트 변경: WEB_PORT=80 docker compose up -d --build   (PowerShell: $env:WEB_PORT=80; docker compose up -d --build)
 #
 # 웹 API 모드 (빌드할 때 결정):
-#   VITE_API_MODE=http (기본) → 회원가입·기관가입·공고 등록이 PostgreSQL 에 저장됨
-#                               아직 서버에 없는 기능(신청·활동 기록·이력서·CSR 보고서)은 "구현되지 않음" 안내
+#   VITE_API_MODE=http (기본) → 모든 기능이 PostgreSQL 에 저장됨 (공지·FAQ 는 빈 목록)
 #   VITE_API_MODE=mock        → 브라우저 목업(localStorage)으로 전체 기능 시연
 #   PowerShell: $env:VITE_API_MODE='mock'; docker compose up -d --build
 
@@ -37,6 +36,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}   # 운영에서는 반드시 변경
       DEMO_MODE: ${DEMO_MODE:-true}                     # 데모 계정 시드 + 기관 심사 승인 버튼
       COOKIE_SECURE: ${COOKIE_SECURE:-false}            # HTTPS 면 true
+      UPLOAD_DIR: /data/uploads                         # 1365 활동확인서 등 증빙 파일 (비공개)
+    volumes:
+      - uploads:/data/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -86,3 +88,4 @@ services:
 
 volumes:
   pgdata:
+  uploads:   # 증빙 파일. docker compose down -v 하면 함께 삭제

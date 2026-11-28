@@ -22,7 +22,7 @@ export const EP = {
     resume: '/me/resume', // GET 최근 발급본 / POST 발급
   },
   org: {
-    me: '/org/me', // GET → Organization (토큰의 org_id 기준)
+    me: '/org/me', // GET → Organization (토큰의 org_id 기준) / PATCH {intro} 기관 기본 소개
     demoApprove: '/org/demo/approve-review', // POST → Organization (데모 전용 · DEMO_MODE)
     dashboard: '/org/dashboard',
     activities: '/org/activities', // GET / POST

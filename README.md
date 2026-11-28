@@ -181,6 +181,9 @@ erDiagram
 | **노션 기준 11개** | `users` · `organizations` · `org_members` · `activities` · `applications` · `participations` · `evidence_documents` · `verification_logs` · `record_attributions` · `valuation_rules` · `social_value_calculations` |
 | **확장 3개 (1:1)** | `user_profiles` (학교·희망 분야·마케팅 동의) · `organization_profiles` (기관 소개) · `activity_details` (한 줄 소개·회당 시간·대상·수행 업무·가중치·조회수) |
 | **기관 코드 키 1개** | `organization_keys` (발급 키·사용 기관·사용일) — 미사용 키만 기관 가입에 쓸 수 있음 |
+| **활동 기록 확장 1개 (1:1)** | `participation_details` (제출 메모·제출/처리 일시·처리 담당자·반려 사유) |
+| **ESG 경영 보고서 1개** | `esg_reports` (연도·버전·디자인 A/B/C·상태·본문(인사말 제목·인사말·서명·기관 소개·성과·계획)·AI 사용 횟수·발행 스냅샷 JSONB·확인번호) |
+| **이력서 발급본 1개** | `resume_documents` (확인번호·총 시간·총 가치·발급 시점 내용 `snapshot` JSONB) — 발급 후 고정, `/verify` 진위 조회 |
 | **수집 워커용 2개** | `sync_runs` (수집 실행 기록) · `external_sync_state` (상세조회 시각) |
 
 ### 웹 입력 ↔ 테이블
@@ -191,6 +194,12 @@ erDiagram
 | 기관 회원가입 | `organization_keys` 확인·귀속 + `organizations` (verification_status = `PENDING`, business_api_key) + `organization_profiles`(빈 소개) + 담당자 `users` + `org_members` (role = `OWNER`) |
 | 기관 공고 등록 | `activities` (제목·분야·모집/활동 기간·정원·지역·상태) + `activity_details` |
 | 1365 공고 수집 | `activities` (source_type = `1365`) + `activity_details` |
+| 활동 신청 · 취소 | `applications` (APPLIED / CANCELLED) + `activities.applicant_count` |
+| 활동 기록 제출 (1365 확인서) | `participations` (activity_id NULL, record_source `1365`, PENDING) + `participation_details` (활동명·수요처·분야·파일명) + `evidence_documents` (`1365_CERT`, 비공개 저장 경로) + `social_value_calculations` (분야 단가 × 1.0) |
+| 기관 승인 · 반려 | `participations` (APPROVED·approved_minutes / REJECTED) + `participation_details` (처리 담당자·반려 사유) + `verification_logs` + `record_attributions` |
+| 봉사 이력서 발급 | `participations`(APPROVED) + `social_value_calculations`(스냅샷) 집계 → `resume_documents` |
+| ESG 경영 보고서 | 자기 기관 공고의 `participations`(APPROVED) 연간 집계 + 기관이 쓴 본문 → `esg_reports` (발행 시 집계 스냅샷 고정) |
+| 기관 기본 소개 | `organization_profiles.intro` (보고서 편집기의 「기관 기본 소개로 저장」) |
 
 <details>
 <summary><b>노션 표와 다르게 정한 점 (ERD 기준)</b></summary>
@@ -202,6 +211,10 @@ erDiagram
 - 상태값은 영문 코드 + `CHECK` 제약 (`DRAFT` / `RECRUITING` / `CLOSED` / `CANCELLED` 등)
 - 마이그레이션 `0003` 에서 `activity_details.image_url` 삭제 (공고 사진 기능 제거)
 - 마이그레이션 `0004` 에서 `organization_keys` 테이블 + `organizations.business_api_key` 추가
+- 마이그레이션 `0005` 에서 `resume_documents` 테이블 추가 (봉사 이력서 발급본)
+- 마이그레이션 `0006` 에서 `participation_details` 확장 테이블 추가 (노션 `participations` 표에 없는 메모·반려 사유 등)
+- 마이그레이션 `0007` 에서 `esg_reports` 테이블 추가 (ESG 경영 보고서)
+- 마이그레이션 `0008` 에서 `participation_details` 에 1365 기록 정보(활동명·수요처·분야·확인서 파일명) 추가. 확인서 파일은 `evidence_documents` + 비공개 볼륨 `uploads`
 
 </details>
 
@@ -220,10 +233,22 @@ erDiagram
 | 공개 | `GET /activities` | 공고 목록 (q · region · category · source · sort · closing · page) |
 | | `GET /activities/{id}` | 공고 상세 |
 | | `GET /stats` | 플랫폼 KPI |
+| | `GET /verify/{확인번호}` | 진위 조회 — 봉사 이력서 `GSR-`(마스킹 이름) · ESG 경영 보고서 `GS-`(기관명·버전) |
+| 청년 | `POST` `DELETE /activities/{id}/applications` | 활동 신청 · 취소 (GreenStep 공고, 모집 중·정원 이내 / 활동 시작 전까지 취소) |
+| | `GET /me/applications` | 내 신청 목록 |
+| | `GET` `POST /me/participations` | 내 활동 기록 · GreenStep 기록 제출 (API만 유지 — 웹 화면은 1365 확인서 제출만) |
+| | `POST /me/participations/external` | 1365 활동확인서 기록 제출 (multipart, PDF·JPG·PNG 5MB, 내용 시그니처 확인) → 검증 대기 |
+| | `GET` `POST /me/resume` | 최근 발급 이력서 · 새로 발급 (승인 기록 집계 → 확인번호 부여) |
 | 기관 | `GET /org/me` · `GET /org/dashboard` | 기관 정보 · 대시보드 |
+| | `PATCH /org/me` | 기관 기본 소개 수정 |
+| | `GET /org/reports/summary?year=` | 연간 실시간 집계 |
+| | `GET` `POST /org/reports` · `PATCH /org/reports/{id}` | 보고서 목록 · 작성 시작 · 디자인/본문 수정 |
+| | `POST /org/reports/{id}/pay` · `/publish` · `/versions` · `/ai-draft` | 결제 완료(데모) · 발행(스냅샷 고정·확인번호) · 새 버전 · AI 초안(문장 틀) |
 | | `GET` `POST /org/activities` | 내 공고 목록 · 등록 |
 | | `GET` `PUT` `DELETE /org/activities/{id}` | 공고 조회 · 수정 · 삭제 |
 | | `PATCH /org/activities/{id}/status` | 게시 · 마감 등 상태 변경 |
+| | `GET /org/participations?status=` | 내 기관 공고의 활동 기록 (승인 대기 등) |
+| | `POST /org/participations/{id}/approve` · `/reject` | 기록 승인 · 반려 (반려 사유 필수) |
 | | `POST /org/demo/approve-review` | (데모) 가입 심사 승인 |
 
 > [!NOTE]
@@ -260,10 +285,11 @@ erDiagram
 │  ├─ .env.example           # 설정 견본 (.env 로 복사해서 사용)
 │  └─ Dockerfile
 ├─ backend/                  # FastAPI
-│  ├─ alembic/versions/      # 0001 스키마(.sql 원본) · 0002 수집 테이블 · 0003 사진 컬럼 삭제 · 0004 기관 코드 키
+│  ├─ alembic/versions/      # 0001 스키마(.sql 원본) · 0002 수집 테이블 · 0003 사진 컬럼 삭제 · 0004 기관 코드 키 · 0005 이력서 발급본
 │  └─ app/
 │     ├─ main.py             # 라우터 등록 (/api/v1)
-│     ├─ routers/            # auth · org · public
+│     ├─ routers/            # auth · org(공고·기록 승인) · reports(ESG 경영 보고서) · youth(신청·기록 제출·이력서·확인번호 조회) · public
+│     ├─ records.py          # 활동 기록 공통 계산 (한국 시간 · 0.5시간 단위 · 제출 시점 스냅샷)
 │     ├─ models.py           # SQLAlchemy 모델
 │     ├─ schemas.py          # Pydantic 스키마 (camelCase 응답)
 │     ├─ security.py         # argon2 · JWT
@@ -348,6 +374,8 @@ npm run dev     # http://localhost:5173 (VITE_API_MODE 기본값 mock)
 | 청년 | `/login` | `youth@demo.kr` | `demo1234` |
 | 기관 | `/org/login` (Green기관 탭) | `org@demo.kr` | `demo1234` |
 
+청년 데모 계정(김지원)에는 지난 봉사 기록이 시드되어 있어 바로 **봉사 이력서**를 발급해 볼 수 있습니다 — 3개 기관 · 승인 44건 · 115시간 · 1,383,552원 (반려 1건·승인 대기 1건은 미반영).
+
 기관 회원가입용 데모 **기관 코드 키**: `GS-DEMO-0001` · `GS-DEMO-0002` · `GS-DEMO-0003` (한 키당 한 기관). 실제 키는 운영자가 `organization_keys` 에 직접 넣어 발급합니다.
 
 > 데모 계정은 시연용입니다. `DEMO_MODE=true` 일 때만 시드되며, 실제 운영에서는 `JWT_SECRET`·DB 비밀번호를 반드시 바꿔야 합니다.
@@ -362,15 +390,22 @@ npm run dev     # http://localhost:5173 (VITE_API_MODE 기본값 mock)
 | 기관 가입 심사 (데모 승인) | ✅ | ✅ |
 | 공고 등록 · 수정 · 상태 변경 | ✅ | ✅ |
 | 공고 목록 · 상세 · 1365 공고 | ✅ | ✅ |
-| 활동 신청 · 기록 제출 · 승인 | ✅ | 🚧 |
-| 봉사 이력서 발급 | ✅ | 🚧 |
-| ESG 경영 보고서 발행 | ✅ | 🚧 |
+| 활동 신청 · 취소 · 기관 승인/반려 (API) | ✅ | ✅ |
+| 1365 활동확인서 기록 제출 — 웹 화면의 유일한 기록 제출 방식 (검증 대기) | ✅ | ✅ (검증 주체 미정 — 승인 경로 없음) |
+| 봉사 이력서 발급 · 확인번호 조회 | ✅ | ✅ |
+| ESG 경영 보고서 작성 · 발행 (디자인 A·B·C) | ✅ | ✅ |
 | 공지사항 · FAQ | ✅ | 🚧 |
 
-<sub>🚧 = 서버 미구현. http 모드에서는 "구현되지 않았습니다" 안내가 표시됩니다.</sub>
+<sub>🚧 = 서버 미구현 (공지·FAQ는 빈 목록으로 표시됩니다).</sub>
+
+### 공고 목록 정렬 기준
+
+- **인기순**: 공고 상세 조회수가 많은 순 (모집 중 공고 우선)
+- **마감 임박**: 모집 마감일 기준. 카드 배지는 3일 이내, 메뉴·홈 탭·필터는 7일 이내
 
 ### 앞으로 정할 것
 
+- 「마감 임박」 기준 통일 (3일 / 7일)
 - 가중치 기준 (모집 부족 / 취약 지역)
 - ESG 경영 보고서 가격
 - AI 초안 모델

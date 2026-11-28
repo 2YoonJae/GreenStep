@@ -22,7 +22,7 @@
 5. 커밋/푸시는 요청 있을 때만. 커밋 작성자는 레포 로컬 설정(`2YoonJae` + GitHub noreply `265695545+2YoonJae@users.noreply.github.com`)을 쓴다. 전역 git 설정은 개인 이메일이므로 커밋 전 `git config --local user.email`이 noreply인지 확인한다. 개인 이메일을 커밋에 넣지 않는다.
 6. 이미 확정된 결정(아래)은 다시 묻지 않는다. 보류 항목만 새로 확인한다.
 7. **비밀값은 절대 출력·커밋하지 않는다** — `src/api/.env`(1365 인증키). 공개 레포이므로 커밋 전 `git status`로 `.env`·덤프·개인정보 파일이 없는지 확인한다.
-8. 디자인 참고 파일(`src/ESG_보고서_*.pdf`, `GreenStep_mokup.html`, `청년 보고서.html`, 레포 안 `mokup/` 폴더)은 `.git/info/exclude`로 **공개 레포에서 제외**했다. 연락처 등 개인정보가 들어 있을 수 있으므로 사용자 허락 없이 올리지 않는다.
+8. 디자인 참고 파일(`src/ESG_경영보고서_A/B/C안_*.pdf`, `청년 봉사 이력서.html`, `GreenStep_mokup.html`, `청년 보고서.html`, 레포 안 `mokup/` 폴더)은 `.git/info/exclude`로 **공개 레포에서 제외**했다. 연락처 등 개인정보가 들어 있을 수 있으므로 사용자 허락 없이 올리지 않는다.
 
 ## 명칭 (확정)
 
@@ -46,9 +46,9 @@ esg/
    ├─ api/                     # 1365 수집 워커: greenstep_collector.py, .env(비밀), .env.example, Dockerfile
    │                           #   data/*.json 은 옛 파일 수집 방식의 잔재(미사용, git 제외)
    ├─ backend/                 # FastAPI + SQLAlchemy 2 + Alembic + psycopg3 + argon2 + PyJWT
-   │  ├─ alembic/versions/     # 0001 스키마(.sql 원본+.py), 0002 수집 테이블, 0003 image_url 삭제, 0004 기관 코드 키
-   │  └─ app/                  # main, config, db, models, schemas(camelCase), security, domain, deps, seed
-   │     └─ routers/           # auth, org, public
+   │  ├─ alembic/versions/     # 0001 스키마(.sql 원본+.py), 0002 수집 테이블, 0003 image_url 삭제, 0004 기관 코드 키, 0005 이력서 발급본, 0006 기록 확장, 0007 ESG 경영 보고서, 0008 1365 기록 정보
+   │  └─ app/                  # main, config, db, models, schemas(camelCase), security, domain, deps, records(기록 공통 계산), seed
+   │     └─ routers/           # auth, org(공고·기록 승인·기관 소개), reports(ESG 경영 보고서), youth(신청·기록 제출·이력서, /verify), public
    └─ web/                     # React 18.3 + TS 5.6 + Vite 6 + Tailwind 4.1 + react-router 6
       ├─ public/brand/         # greenstep-mark.png(로고), favicon.png, apple-touch-icon.png
       ├─ public/images/        # 배너 사진 hero/education/care.png (animals·digital·environment·food.jpg는 미사용)
@@ -74,25 +74,37 @@ esg/
 - 웹만 개발: `cd src/web && npm install && npm run dev` (http://localhost:5173)
 - API 모드 `VITE_API_MODE`: Docker 빌드 기본 **http**(DB 사용), `web/.env.example`·로컬 dev 기본 **mock**
   - mock: localStorage `greenstep-demo-v4`, 세션 `greenstep-session-v1`, 푸터 "데모 데이터 초기화"
-  - http에서 서버 미구현 기능(신청·활동 기록·이력서·보고서)은 501 "구현되지 않았습니다", 공지·FAQ는 빈 목록
+  - http 모드: 신청·1365 확인서 기록 제출·기관 승인/반려·봉사 이력서·ESG 경영 보고서 구현됨. 공지·FAQ는 빈 목록, 그 밖의 없는 경로는 501
 - DB 직접 보기: `docker exec -it greenstep-db psql -U greenstep` 또는 DB 도구 `localhost:5433` (user/pw/db 모두 `greenstep`)
 - DB 초기화: `docker compose down -v` (데이터 전부 삭제 — 사용자 확인 필요)
 - 데모 계정 (비밀번호 `demo1234`): 청년 `youth@demo.kr` → `/login`, 기관 `org@demo.kr` → `/org/login`. http 모드는 `DEMO_MODE=true`일 때 사용자가 없으면 시드.
+  - 김지원 지난 봉사 기록 시드(`seed.py` `_seed_demo_records`): 김지원 기록이 0건이면 시작 시 적재(기존 DB에도). 기관 3곳(성남 이웃돌봄복지관 + 마포 청년배움센터·우리동네 환경모임, CLOSED 공고 4개) · 승인 44 · 반려 1 · 대기 1 → 115시간 · 1,383,552원 (홈 목업 `greenstep-data.js`와 같은 수치). 가중치 1.2 공고는 운영자 확인(CONFIRMED) 가정
 
 ## DB (PostgreSQL 19, Docker `postgres:19`)
 
 - 볼륨은 PG18+ 방식 `pgdata:/var/lib/postgresql` (볼륨명 `src_pgdata`).
 - 노션 11개 테이블: users, organizations, org_members, activities, applications, participations, evidence_documents, verification_logs, record_attributions, valuation_rules, social_value_calculations
-- 확장 1:1 테이블 (사용자가 "확장 테이블로 분리" 선택): user_profiles, organization_profiles, activity_details
+- 확장 1:1 테이블 (사용자가 "확장 테이블로 분리" 선택): user_profiles, organization_profiles, activity_details, participation_details(0006: note, submitted_at, reviewed_at, reviewed_by, reject_reason — 시드 기록은 행 없음)
 - 수집용: sync_runs, external_sync_state
 - 기관 코드 키: `organization_keys`(key_code PK, organization_id UNIQUE, issued_at, used_at) + `organizations.business_api_key` (0004). 기관 가입은 **발급된 미사용 키**가 있어야 통과, 쓰인 키는 그 기관에 귀속. 키가 맞아도 심사 대기(PENDING)는 유지. 데모 키 `GS-DEMO-0001~0003` (`DEMO_MODE`, mock `seedOrgKeys`)
 - 노션과 다르게 정한 점 (ERD 기준): `business_no` 숫자 10자리 VARCHAR(10), `org_members.password_hash` 없음, `businiess_api_key`는 0004에서 `business_api_key`로 추가, DATETIME → TIMESTAMPTZ, 상태값은 영문 코드 + CHECK
 - 기관 유형은 노션 예시 기준. 공고 상태: `DRAFT` / `RECRUITING` / `CLOSED` / `CANCELLED`. 출처 `source_type`: `GREENSTEP` / `1365`
-- 스키마 변경은 새 Alembic 마이그레이션으로 (기존 0001~0003 수정 금지). backend 컨테이너가 시작 시 `alembic upgrade head` 실행.
+- 봉사 이력서 발급본: `resume_documents`(0005) — confirm_no `GSR-연도-순번-코드` UNIQUE, total_minutes, total_value_krw, `snapshot` JSONB(= API `ResumeDoc` JSON 그대로, 발급 후 고정), issued_at. 재발급 = 새 행
+- ESG 경영 보고서: `esg_reports`(0007) — organization_id, year, version(UNIQUE 셋), design `A|B|C`, status DRAFT/PAID/PUBLISHED, 본문 컬럼 headline·greeting·signer·intro·highlights·plan, ai_usage_greeting/intro(0~3), snapshot JSONB(= API ReportSnapshot), confirm_no `GS-연도-순번-코드` UNIQUE, paid_at·published_at. 발행본은 snapshot·confirm_no·published_at 필수(CHECK), 기관·연도당 발행 전 보고서 1개(부분 UNIQUE 인덱스)
+- 1365 기록 정보: `participation_details`(0008) external_title·external_org_name·external_category(CHECK 4개 분야)·certificate_name. 파일은 `evidence_documents`
+- 스키마 변경은 새 Alembic 마이그레이션으로 (기존 0001~0008 수정 금지). backend 컨테이너가 시작 시 `alembic upgrade head` 실행.
 
 ## 백엔드 · 인증
 
-- 라우터: `/auth/*`(청년·기관 가입/로그인, refresh, logout), `PATCH /me`, `/org/*`(me, dashboard, activities CRUD·상태, demo/approve-review), 공개 `/activities`, `/activities/{id}`, `/stats`, `/notices`, `/faqs`
+- 라우터: `/auth/*`(청년·기관 가입/로그인, refresh, logout), `PATCH /me`, 청년 `POST|DELETE /activities/{id}/applications`·`GET /me/applications`·`GET|POST /me/participations`·`GET|POST /me/resume`, `/org/*`(me, dashboard, activities CRUD·상태, participations 목록·approve·reject, demo/approve-review),
+- 신청·기록 규칙(mock과 동일): 신청은 GreenStep 공고·모집 중·마감일 전·정원 이내(공고 행 `FOR UPDATE`), 재신청은 같은 행을 APPLIED로, 취소는 활동 시작 전까지. 기록 제출은 유효 신청(APPLIED/시드의 APPROVED) 필요, 활동 기간 안·오늘 이전, 0.5시간 단위 내림 0.5~12h, 같은 날짜 중복(반려 제외) 409 → PENDING + 제출 시점 계산 행. 승인 시 approved_minutes = 내림 시간, verification_logs·record_attributions 갱신, 처리 담당자 기록. 반려 사유 필수
+- **활동 기록 제출 화면은 1365 활동확인서 기록만** (사용자 지시, 2026-11-27): `RecordNew.tsx`에서 GreenStep 공고 기록 탭·폼과 메모 입력 제거, MyPage 신청 목록의 「기록 제출」 버튼 제거. 서버의 GreenStep 기록 제출 API(`POST /me/participations`)는 남아 있으나 화면에서 쓰지 않음
+  - 첨부 버튼: 브라우저 기본 '파일 선택' 대신 원본 디자인 버튼 「활동확인서 첨부」 + 선택한 파일명·크기 + 「빼기」(실제 input은 `sr-only`)
+  - 서버 `POST /me/participations/external` (multipart: activityTitle, orgName, category, date, startTime, endTime, certificate): PDF·JPG·PNG, 5MB, **확장자 + 파일 앞부분 시그니처** 확인, 같은 날 같은 활동명 중복 409. activity_id NULL · record_source `1365` · PENDING(화면 EXTERNAL_PENDING) · verification_method `OFFICIAL_SITE` · 가중치 1.0. 파일은 `UPLOAD_DIR`(Docker 볼륨 `uploads` → `/data/uploads`)의 `evidence/{participation_id}/{임의hex}.{ext}` — 원래 파일명은 경로에 안 씀, 웹으로 서비스 안 함. `.gitignore`에 `uploads/`
+  - 활동명·기관·분야는 `records.py record_title/record_org/record_category`로 (공고 없으면 participation_details 값)
+  - 검증 주체는 여전히 보류 → 1365 기록을 승인하는 화면·API 없음 (이력서·집계 미반영)
+- 보고서 라우터 `/org/reports/*`(summary·목록·작성·PATCH·pay·publish·versions·ai-draft), `PATCH /org/me {intro}`(기관 기본 소개). 집계 `reports.py build_snapshot` ↔ mock `lib/aggregate.ts buildSnapshot` 동기 유지(활동일 한국 시간 연도, APPROVED만, pendingCount·weightedShare·byActivity.records/weight 포함). `/verify`는 GS-(보고서, 기관명·버전) · GSR-(이력서) 모두 공개 `/activities`, `/activities/{id}`, `/stats`, `/verify/{no}`(이력서만, 이름 마스킹), `/notices`, `/faqs`
+- 일시는 한국 시간(UTC+9 고정)으로 날짜·시각 변환. 기록 단가·가중치·가치는 `social_value_calculations` 최신 행(제출 시점 스냅샷)
 - access JWT는 응답 본문 → 웹은 메모리 보관, refresh JWT는 httpOnly 쿠키 `gs_refresh` (path `/api/v1/auth`)
 - 역할 YOUTH / ORG. 기관은 `verification_status=APPROVED`여야 공고 등록. 데모 승인 버튼은 `DEMO_MODE`일 때만.
 - 가중치는 서버가 판정 (CANDIDATE만, 운영자 확인 전 1.0). 난이도 키워드: `backend/app/domain.py` ↔ `web/src/lib/difficulty.ts` 동기 유지.
@@ -118,8 +130,16 @@ esg/
 - 1365 확인서 기록은 `EXTERNAL_PENDING`(검증 대기)
 - **기관 ESG 등급은 매기지 않는다** (등급 표시 제거됨)
 - 봉사 이력서: A4, 확인번호, `/verify`에서 진위 조회
+  - 디자인 원본 `청년 봉사 이력서.html`(레포 최상위, 공개 제외 대상) → `pages/youth/Resume.tsx` `ResumeSheets` + `styles/resume.css`(`.rs-` 접두사, 항상 라이트). 제1면 인적사항·SROI 요약·분야별 비중·수행 업무 3열, 제2면~ 「04. 기관 승인 봉사활동 기록」 = **승인 기록 한 건 = 카드 한 장**(`ResumeDoc.records`, 활동일순, 한 면 5장, 마지막 면은 최대 4장 + 합계 줄). 카드의 장소·기관 유형·업무는 `records[].activityId`로 `activities`(공고별 묶음)에서 가져옴. 마지막 면에 증명 문구 + 주홍 직인. 별도 전체 내역 표(05)는 두지 않음. `records` 도입 전 발급본은 공고별 묶음 카드(한 면 4장)로 표시(새로 발급하면 기록별). 「PDF 저장·인쇄」 버튼 있음(실제 발급 문서라 인쇄 허용)
+  - 원본 대비 변경: 생년월일·연락처·담당자 이름·기관 전화 제외(DB에 없음), QR → 확인번호 + `/verify`, ESG 영역(S/E/G) → GreenStep 4개 분야, 제출 목적·증빙 필터·CSV 제외
+  - 집계 규칙은 서버 `routers/youth.py _build_resume` ↔ mock `lib/resume.ts buildResumeDoc` 동기 유지. 요약 문구·분야 비중은 발급본에서 화면이 계산(`resumeSummary`, `resumeByCategory`)
 - **홈 문서 목업**: 「함께한 시간은 얼마의 가치가 될까요?」의 봉사 이력서 / ESG 경영 보고서 버튼 → 보기 창(`DocMockupDialog`, iframe)으로 `public/mockups/` 목업 표시. 보고서는 A안(Ocean Corporate)·B안(Editorial Mono)·C안(Swiss Grid) 탭. 원본 디자인은 `mokup/`(이력서 HTML, 보고서 PDF). **보기 전용 — 인쇄·다운로드 기능 없음**(`@media print` 숨김). 수치는 `greenstep-data.js`의 DB 테이블 형태 예시 행에서 집계(김지원 이력서, 성남 이웃돌봄복지관 2026 보고서). ESG 등급·연락처는 넣지 않음
-- ESG 경영 보고서: 미리보기(워터마크) → "결제 완료"(데모) → 발행, 확인번호 `GS-YYYY-xxxx-XXXX` → `/verify`. 발행 후 수정 = 새 버전
+- ESG 경영 보고서: 미리보기(워터마크) → "결제 완료"(데모) → 발행, 확인번호 `GS-YYYY-xxxx-XXXX` → `/verify`. 발행 후 수정 = 새 버전(본문·디자인 복사, PAID로 시작)
+  - 디자인: 원본 PDF(레포 최상위 `ESG_경영보고서_A/B/C안_*.pdf`, 공개 제외) 3종을 `components/ReportDocument.tsx` + `styles/report.css`(접두사 `er-`/`ea-`/`eb-`/`ec-`)로 이식. 가로형 A4 3면(297×210mm, 인쇄 `@page er-landscape` 가로) — 1면 표지 · 2면 인사말+하이라이트 6지표 · 3면 월별·분야별·활동별·내년 계획. 기관이 보고서마다 A/B/C 선택(`theme`, 예전 teal/green/navy 대체 — mock 예전 저장분은 A로 보정). 시안 웹 글꼴은 보고서 화면에서만 CDN 주입
+  - 본문 → 자리: 기관 소개(intro) → 표지 소개문, 인사말 제목·인사말·서명 → 2면, 주요 활동과 성과 → 3면 리드(비우면 승인 기록 수치로 자동 문장), 내년 계획 → 로드맵(줄마다 "시기 | 내용", 최대 4~6줄). 데이터 가공은 `lib/report.ts buildReportView`
+  - 기관 소개는 기관이 직접 작성. 새 보고서는 기관 기본 소개(`organization_profiles.intro`)로 채워 시작, 편집기의 「기관 기본 소개로 저장」으로 기본값 갱신. 서명 기본값 "기관명 + 장"
+  - 원본 대비 변경: 환경 지표·외부 ESG 평가 등급 → GreenStep 지표(등급 없음), 기관장 사진 자리 → 기관명 첫 글자(사진 기능 제거 결정), 예시 수치 → DB 집계
+  - 편집 중인 본문은 입력하는 즉시 미리보기에 반영(`LiveEditor`), 저장은 입력칸을 벗어날 때
 - AI 초안: 인사말·기관소개만, 섹션당 3회 (placeholder, 모델 미정)
 - 기관 가입 → 기관 코드 키 확인 → 운영자 **심사 대기** (데모 승인 버튼). 운영자 화면(키 발급 포함)은 범위 제외. 가입 때 기관 소개는 받지 않음
 
@@ -161,9 +181,33 @@ esg/
      - 원본 대비 변경: 생년월일·연락처·담당자명 제외(DB에 없음), "ESG 평가 A+" → 기관 승인률, QR → 확인번호 + `/verify`
      - 목업 글꼴은 CDN(Pretendard·Google Fonts) — 오프라인이면 기본 글꼴. B안 제목체는 Black Han Sans로 대체
 
+4. 봉사 이력서 실제 발급 (2026-11-27)
+   - Alembic 0005 `resume_documents`, 모델(participations·verification_logs·record_attributions·valuation_rules·social_value_calculations·resume_documents)
+   - `routers/youth.py`: 내 신청·기록 조회, 이력서 발급(확인번호)·최근 발급본, `/verify/{no}`
+   - 김지원 지난 봉사 기록 시드, 이력서 화면을 원본 디자인으로 교체, `ResumeDoc` 타입 확장(공고별 `activities` 등). mock 예전 형식 발급본은 미발급으로 취급
+
+5. 신청 → 기록 제출 → 기관 승인/반려 서버 구현 (2026-11-27)
+   - Alembic 0006 `participation_details`, `app/records.py`(공통 계산), youth: 신청·취소·기록 제출, org: 기록 목록·승인·반려
+   - 테스트 계정으로 전체 흐름(신청 → 제출 → 승인/반려 → 이력서 발급) 검증 후 테스트 데이터 삭제
+
+6. ESG 경영 보고서 서버 구현 + 원본 디자인 A·B·C (2026-11-27)
+   - Alembic 0007 `esg_reports`, `routers/reports.py`, `PATCH /org/me`, `/verify` 보고서 조회
+   - 보고서 화면을 원본 PDF 3종 디자인으로 교체, 편집기에 디자인 선택·인사말 제목·기관장 서명·기관 기본 소개 저장 추가
+   - API 전체 흐름 검증 + 헤드리스 Edge로 A/B/C 화면 캡처 확인 후 테스트 데이터 삭제
+   - 봉사 이력서 활동 요약·03 수행 업무 문구 자동 작성(템플릿) 개선은 **대기** (사용자 지시)
+
+7. 활동 기록 제출 = 1365 활동확인서만 (2026-11-27)
+   - 화면: GreenStep 기록 탭·메모 제거, 첨부 버튼 「활동확인서 첨부」. 서버: 0008, `POST /me/participations/external`, 볼륨 `uploads`, `python-multipart`
+   - 정상·중복·형식 오류·위장 파일·5MB 초과·미래 날짜·파일 없음·비로그인 검증 후 테스트 기록·파일 삭제
+8. 문서 최신화 + 커밋 (2026-11-29) — 위 4~7을 한 커밋으로 반영 (마이그레이션 0005~0008)
+   - 공고 목록 기준: **인기** = 조회수(`activity_details.view_count`, 상세 열 때마다 +1), 모집 중 우선 / **마감 임박** 카드 배지 = 모집 마감일 3일 이내, 메뉴·홈 탭·체크박스 = 7일 이내(기준이 둘로 갈려 있음 — 통일 여부 미결정)
+   - 테스트로 올라온 공고 "김미점 밥먹이기"는 사용자 요청으로 삭제
+
 ## 앞으로의 방향 (다음 단계 후보)
 
-- http 모드 서버 구현: 활동 신청(applications) → 활동 기록 제출·승인(participations, verification_logs, social_value_calculations) → 봉사 이력서 → ESG 경영 보고서 → 공지·FAQ
+- 봉사 이력서 문구 템플릿 개선 (대기 중 — 활동 요약·03 수행 업무를 DB 값으로 자동 작성하는 문장 틀. AI 모델 없이 구현 가능), 공지·FAQ 서버
+- (검증 주체 확정 후) 1365 확인서 승인 화면·API — 지금은 승인 경로가 없어 새 기록이 이력서·보고서에 들어갈 길이 없음
+- 「마감 임박」 기준 통일(3일/7일), 인기 산정에 신청자 수 반영 여부
 - 1365 분야 분류 키워드 개선 (현재 대부분 "생활·환경"으로 쏠림)
 - compose 워커 `env_file`을 `required: false`로 (`.env` 없어도 웹·DB 기동)
 - 미사용 배너 사진 정리, 다크모드용 로고 변형

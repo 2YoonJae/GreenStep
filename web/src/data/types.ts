@@ -276,24 +276,77 @@ export interface ExternalParticipationInput {
   date: ISODate;
   startTime: string;
   endTime: string;
-  note: string;
   certificate: File | null;
 }
 
 /* ───────── 봉사 이력서 ───────── */
 
+/** 이력서 제2면 활동 카드 한 장 = 한 공고의 기관 승인 기록 묶음 */
+export interface ResumeActivity {
+  activityId: ID | null;
+  title: string;
+  category: Category;
+  orgName: string;
+  orgType: OrgType | null;
+  address: string;
+  description: string;
+  summary: string;
+  targetGroup: string;
+  tasks: string;
+  hoursPerSession: number;
+  difficultyReason: string | null;
+  sessions: number; // 승인 기록 건수
+  hours: number;
+  value: number;
+  rate: number; // 제출 시점 단가 스냅샷
+  weight: number; // 제출 시점 가중치 스냅샷
+  firstDate: ISODate;
+  lastDate: ISODate;
+  lastApprovedAt: ISODate | null;
+}
+
+/** 이력서 「04. 기관 승인 봉사활동 기록」 카드 한 장 = 기관 승인 기록 한 건 */
+export interface ResumeRecord {
+  participationId: ID;
+  activityId: ID | null; // 장소·기관 유형·업무는 activities 의 같은 공고에서
+  date: ISODate;
+  startTime: string; // 14:00
+  endTime: string;
+  activityTitle: string;
+  orgName: string;
+  category: Category;
+  hours: number;
+  rate: number; // 제출 시점 단가 스냅샷
+  weight: number;
+  value: number;
+  approvedAt: ISODate | null;
+}
+
+/** 봉사 이력서 발급본 (서버 resume_documents.snapshot). 발급 시점 내용으로 고정 */
 export interface ResumeDoc {
-  confirmNo: string;
+  confirmNo: string; // GSR-연도-순번-코드
   issuedAt: ISODateTime;
-  user: Pick<User, 'name' | 'school' | 'targetField'>;
-  items: Pick<Participation, 'id' | 'activityTitle' | 'orgName' | 'category' | 'date' | 'hours' | 'weightSnapshot' | 'valueKrw'>[];
+  user: Pick<User, 'name' | 'email' | 'school' | 'targetField'>;
+  activities: ResumeActivity[];
   totalHours: number;
   totalValue: number;
+  sessions: number; // 승인 기록 건수
+  orgCount: number;
+  weightedShare: number; // 가중치(>1.0) 적용 활동 시간 비중 0~1
+  approvalRate: number; // 승인 / (승인 + 반려)
+  rejectedCount: number;
+  pendingCount: number;
+  periodStart: ISODate;
+  periodEnd: ISODate;
+  participationIds: ID[]; // 반영된 기록 (재발급 안내용)
+  /** 승인 기록 전체 (날짜순). 이 항목이 생기기 전 발급본에는 빈 목록 */
+  records: ResumeRecord[];
 }
 
 /* ───────── ESG 경영 보고서 (csr_reports + snapshots) ───────── */
 
-export type ReportTheme = 'teal' | 'green' | 'navy';
+/** 보고서 디자인 — A안 Ocean Corporate / B안 Editorial Mono / C안 Swiss Grid (원본 PDF 시안) */
+export type ReportTheme = 'A' | 'B' | 'C';
 export type ReportStatus = 'DRAFT' | 'PAID' | 'PUBLISHED';
 
 export interface MonthlyStat {
@@ -311,30 +364,37 @@ export interface ActivityStat {
   value: number;
   hours: number;
   youth: number;
+  records?: number; // 승인 기록 건수
+  weight?: number; // 제출 시점 가중치 스냅샷
 }
 
-/** 집계 스냅샷. 발행 시 고정. 봉사자 개인정보 없이 인원수만 */
+/** 집계 스냅샷. 발행 시 고정. 봉사자 개인정보 없이 인원수만 (? 항목은 예전 발행본에 없을 수 있음) */
 export interface ReportSnapshot {
   orgId: ID;
   orgName: string;
+  orgType?: OrgType | '';
   year: number;
   totalValue: number;
   totalHours: number;
   youthCount: number;
   approvedCount: number;
   rejectedCount: number;
+  pendingCount?: number;
   approvalRate: number; // 0~1
   activityCount: number;
+  weightedShare?: number; // 가중치(>1.0) 적용 기록의 시간 비중 0~1
   monthly: MonthlyStat[];
   byActivity: ActivityStat[];
   generatedAt: ISODateTime;
 }
 
 export interface ReportSections {
+  headline: string; // 인사말 제목 (한 줄)
   greeting: string; // 인사말 (AI 초안 가능)
-  intro: string; // 기관 소개 (AI 초안 가능)
-  highlights: string; // 주요 활동 (기관 입력)
-  plan: string; // 내년 계획 (기관 입력)
+  signer: string; // 기관장 서명 (직함 · 이름)
+  intro: string; // 기관 소개 — 기관이 직접 작성 (AI 초안 가능)
+  highlights: string; // 주요 활동과 성과 (기관 입력)
+  plan: string; // 내년 계획 (기관 입력, 줄마다 "시기 | 내용")
 }
 
 export type AiSection = 'greeting' | 'intro';

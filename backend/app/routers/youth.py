@@ -1,0 +1,482 @@
+"""청년 API — 활동 신청·취소, 활동 기록 제출·조회, 봉사 이력서 발급 (/api/v1/me/*, /api/v1/activities/{id}/applications)
++ 확인번호 진위 조회 (/api/v1/verify/*)
+
+신청 · 기록 규칙 (web/src/api/mock 과 같은 규칙)
+- 신청: GreenStep 공고만(1365 공고는 1365 포털에서), 모집 중 · 마감일 전 · 정원 이내. 취소는 활동 시작 전까지
+- 기록 제출: 신청한 활동만, 활동 기간 안 · 오늘 이전 날짜, 0.5~12시간(0.5시간 단위 내림), 같은 날짜 중복 불가
+  → 상태 PENDING(승인 대기). 단가 × 공고 가중치를 이 시점 스냅샷으로 social_value_calculations 에 고정
+- 승인·반려는 기관 API (routers/org.py)
+- 1365 활동확인서 기록: 확인서(PDF·JPG·PNG, 5MB) 첨부 → PENDING(화면: 검증 대기). 웹 화면은 이 방식만 제출
+  검증 주체가 보류라 승인 경로가 아직 없음 → 이력서·집계 미반영
+
+
+봉사 이력서 규칙
+- 기관 승인(APPROVED) 기록만 반영. 단가·가중치는 social_value_calculations 의 제출 시점 스냅샷
+- 발급하면 그 시점의 내용을 resume_documents.snapshot 에 고정하고 확인번호(GSR-연도-순번-코드)를 부여
+- 다시 발급하면 새 확인번호의 새 발급본이 생김 (이전 발급본도 /verify 로 계속 조회 가능)
+"""
+import secrets
+import uuid
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app import models as m
+from app import schemas as s
+from app.config import settings
+from app.db import get_db
+from app.deps import activity_out, parse_uuid, require_youth
+from app.domain import CATEGORY_RATE
+from app.records import (
+    KST,
+    at_kst,
+    latest_calcs as _latest_calcs,
+    minutes as _minutes,
+    minutes_between,
+    participation_out,
+    participations_out,
+    record_category,
+    record_org,
+    record_title,
+    snapshot as _snapshot,
+    today_kst,
+)
+from app.records import kst as _kst
+
+router = APIRouter()
+
+CODE_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # 헷갈리는 0·O·1·I 제외
+NO_RESUME = "일치하는 확인번호가 없습니다. 번호를 다시 확인해 주세요."
+ACTIVE_APP = ("APPLIED", "APPROVED")  # 유효한 신청 (APPROVED 는 예전 시드 데이터)
+
+
+def _my_records(db: Session, user: m.User) -> list[m.Participation]:
+    return list(
+        db.scalars(
+            select(m.Participation)
+            .where(m.Participation.user_id == user.user_id, m.Participation.status != "DRAFT")
+            .order_by(m.Participation.started_at.desc())
+        ).unique()
+    )
+
+
+def _my_application(db: Session, user: m.User, activity_id: uuid.UUID, lock: bool = False) -> m.Application | None:
+    q = select(m.Application).where(m.Application.user_id == user.user_id, m.Application.activity_id == activity_id)
+    if lock:
+        q = q.with_for_update(of=m.Application)
+    return db.scalars(q).unique().first()
+
+
+# ───────── 활동 신청 · 취소 ─────────
+
+
+@router.post("/activities/{activity_id}/applications", status_code=204)
+def apply(activity_id: str, user: m.User = Depends(require_youth), db: Session = Depends(get_db)) -> None:
+    # 정원 초과 신청을 막기 위해 공고 행 잠금
+    a = db.scalars(
+        select(m.Activity).where(m.Activity.activity_id == parse_uuid(activity_id)).with_for_update(of=m.Activity)
+    ).unique().first()
+    if a is None or a.status == "DRAFT":
+        raise HTTPException(404, "활동을 찾을 수 없습니다.")
+    if a.source_type != "GREENSTEP":
+        raise HTTPException(400, "1365 공고는 1365 자원봉사포털에서 신청해 주세요.")
+    if a.status != "RECRUITING" or (a.recruit_end_date and a.recruit_end_date < today_kst()):
+        raise HTTPException(400, "모집이 마감된 활동입니다.")
+    if a.capacity is not None and a.applicant_count >= a.capacity:
+        raise HTTPException(400, "모집 정원이 찼습니다.")
+    app = _my_application(db, user, a.activity_id, lock=True)
+    if app is not None and app.status in ACTIVE_APP:
+        raise HTTPException(409, "이미 신청한 활동입니다.")
+    if app is None:
+        db.add(m.Application(user_id=user.user_id, activity_id=a.activity_id, status="APPLIED"))
+    else:  # 취소했던 신청을 다시 신청 (user_id + activity_id 는 UNIQUE)
+        app.status = "APPLIED"
+        app.applied_at = func.now()
+        app.processed_at = None
+    a.applicant_count += 1
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "이미 신청한 활동입니다.") from None
+
+
+@router.delete("/activities/{activity_id}/applications", status_code=204)
+def cancel(activity_id: str, user: m.User = Depends(require_youth), db: Session = Depends(get_db)) -> None:
+    aid = parse_uuid(activity_id)
+    app = _my_application(db, user, aid, lock=True)
+    if app is None or app.status not in ACTIVE_APP:
+        raise HTTPException(404, "신청 내역이 없습니다.")
+    a = db.scalars(select(m.Activity).where(m.Activity.activity_id == aid).with_for_update(of=m.Activity)).unique().first()
+    if a and a.activity_start_date and a.activity_start_date < today_kst():
+        raise HTTPException(400, "이미 시작된 활동은 취소할 수 없습니다.")
+    app.status = "CANCELLED"
+    app.processed_at = func.now()
+    if a:
+        a.applicant_count = max(0, a.applicant_count - 1)
+    db.commit()
+
+
+@router.get("/me/applications", response_model=list[s.ApplicationViewOut])
+def my_applications(user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
+    """유효한 신청만 (취소한 신청은 제외 — mock 과 같음)"""
+    rows = db.scalars(
+        select(m.Application)
+        .where(m.Application.user_id == user.user_id, m.Application.status.in_(ACTIVE_APP))
+        .order_by(m.Application.applied_at.desc())
+    ).unique()
+    return [
+        s.ApplicationViewOut(
+            id=str(a.application_id), activity_id=str(a.activity_id), user_id=str(a.user_id),
+            status="APPLIED", created_at=a.applied_at, activity=activity_out(a.activity),
+        )
+        for a in rows
+    ]
+
+
+# ───────── 활동 기록 ─────────
+
+
+@router.get("/me/participations", response_model=list[s.ParticipationOut])
+def my_participations(user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
+    return participations_out(db, _my_records(db, user))
+
+
+def _current_rule(db: Session) -> m.ValuationRule:
+    rule = db.scalar(select(m.ValuationRule).order_by(m.ValuationRule.version.desc()).limit(1))
+    if rule is None:
+        raise HTTPException(500, "사회적 가치 산정 기준(valuation_rules)이 없습니다.")
+    return rule
+
+
+@router.post("/me/participations", response_model=s.ParticipationOut, status_code=201)
+def submit_participation(body: s.ParticipationIn, user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
+    a = db.get(m.Activity, parse_uuid(body.activity_id))
+    if a is None or a.status == "DRAFT":
+        raise HTTPException(404, "활동을 찾을 수 없습니다.")
+    app = _my_application(db, user, a.activity_id)
+    if app is None or app.status not in ACTIVE_APP:
+        raise HTTPException(403, "신청한 활동만 기록을 제출할 수 있습니다.")
+    if body.date > today_kst():
+        raise HTTPException(400, "미래 날짜의 기록은 제출할 수 없습니다.")
+    if (a.activity_start_date and body.date < a.activity_start_date) or (a.activity_end_date and body.date > a.activity_end_date):
+        raise HTTPException(400, f"활동 기간({a.activity_start_date} ~ {a.activity_end_date}) 안의 날짜를 선택해 주세요.")
+    start = at_kst(body.date, time.fromisoformat(body.start_time))
+    end = at_kst(body.date, time.fromisoformat(body.end_time))
+    mins = minutes_between(start, end)
+    if not 30 <= mins <= 12 * 60:
+        raise HTTPException(400, "활동 시간은 0.5~12시간이어야 합니다.")
+
+    # 같은 날짜에 반려되지 않은 기록이 이미 있으면 중복
+    day_start = at_kst(body.date, time(0, 0))
+    dup = db.scalar(
+        select(func.count()).select_from(m.Participation).where(
+            m.Participation.user_id == user.user_id, m.Participation.activity_id == a.activity_id,
+            m.Participation.status != "REJECTED",
+            m.Participation.started_at >= day_start, m.Participation.started_at < day_start + timedelta(days=1),
+        )
+    )
+    if dup:
+        raise HTTPException(409, "같은 날짜의 기록이 이미 있습니다.")
+
+    p = m.Participation(
+        user_id=user.user_id, activity_id=a.activity_id, application_id=app.application_id,
+        started_at=start, ended_at=end, record_source="GREENSTEP", status="PENDING",
+        verification_method="ORG_APPROVAL", verification_status="PENDING",
+    )
+    p.details = m.ParticipationDetail(note=body.note.strip())
+    db.add(p)
+    db.flush()
+    db.add(m.RecordAttribution(
+        participation_id=p.participation_id, organization_id=a.organization_id, attribution_status="PENDING", attribution_basis="담당자 승인",
+    ))
+    # 제출 시점 스냅샷: 분야 단가 × 공고 가중치 (운영자 확인 전 후보는 1.0)
+    rate = CATEGORY_RATE[a.category]
+    weight = a.details.weight if a.details else Decimal("1.0")
+    db.add(m.SocialValueCalculation(
+        participation_id=p.participation_id, rule_id=_current_rule(db).rule_id,
+        hourly_rate_snapshot=Decimal(rate), weight_snapshot=weight,
+        estimated_value_krw=Decimal(round(mins / 60 * rate * float(weight))),
+    ))
+    db.commit()
+    db.refresh(p)
+    return participation_out(p, _latest_calcs(db, [p.participation_id]).get(p.participation_id))
+
+
+# ───────── 1365 활동확인서 기록 ─────────
+
+MAX_CERT_BYTES = 5 * 1024 * 1024
+# 확장자 → 파일 앞부분 시그니처 (확장자만 바꾼 파일은 거부)
+CERT_TYPES = {".pdf": (b"%PDF-",), ".png": (b"\x89PNG\r\n\x1a\n",), ".jpg": (b"\xff\xd8\xff",), ".jpeg": (b"\xff\xd8\xff",)}
+
+
+def _clean_filename(name: str) -> str:
+    """화면 표시용 원래 파일명 — 경로·제어문자 제거, 255자 이하"""
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    base = "".join(ch for ch in base if ch.isprintable()).strip()
+    return base[:255] or "certificate"
+
+
+@router.post("/me/participations/external", response_model=s.ParticipationOut, status_code=201)
+async def submit_external(
+    activity_title: str = Form(alias="activityTitle", max_length=255),
+    org_name: str = Form(alias="orgName", max_length=200),
+    category: s.Category = Form(),
+    day: date = Form(alias="date"),
+    start_time: str = Form(alias="startTime", pattern=s.HHMM),
+    end_time: str = Form(alias="endTime", pattern=s.HHMM),
+    certificate: UploadFile | None = File(None),
+    user: m.User = Depends(require_youth),
+    db: Session = Depends(get_db),
+):
+    """1365 등 외부 봉사 → 확인서 첨부 기록. 우리 공고가 없으므로 activity_id NULL, 활동 정보는 participation_details.
+    상태는 PENDING(화면: 검증 대기). 검증 주체가 정해지기 전까지 이력서·집계에는 반영되지 않음. 가중치 1.0"""
+    title, org = activity_title.strip(), org_name.strip()
+    if not title or not org:
+        raise HTTPException(400, "활동명과 기관명을 입력해 주세요.")
+    if day > today_kst():
+        raise HTTPException(400, "미래 날짜의 기록은 제출할 수 없습니다.")
+    start = at_kst(day, time.fromisoformat(start_time))
+    end = at_kst(day, time.fromisoformat(end_time))
+    mins = minutes_between(start, end)
+    if not 30 <= mins <= 12 * 60:
+        raise HTTPException(400, "활동 시간은 0.5~12시간이어야 합니다.")
+
+    # 확인서 검사: 형식(PDF·JPG·PNG) · 5MB 이하 · 내용 시그니처
+    if certificate is None or not certificate.filename:
+        raise HTTPException(400, "1365 활동확인서를 첨부해 주세요.")
+    original = _clean_filename(certificate.filename)
+    ext = ("." + original.rsplit(".", 1)[-1].lower()) if "." in original else ""
+    if ext not in CERT_TYPES:
+        raise HTTPException(400, "활동확인서는 PDF·JPG·PNG 파일만 첨부할 수 있습니다.")
+    data = await certificate.read(MAX_CERT_BYTES + 1)
+    if len(data) > MAX_CERT_BYTES:
+        raise HTTPException(400, "첨부 파일은 5MB 이하만 가능합니다.")
+    if not any(data.startswith(sig) for sig in CERT_TYPES[ext]):
+        raise HTTPException(400, "파일 내용이 PDF·JPG·PNG 형식이 아닙니다. 확인서 파일을 다시 확인해 주세요.")
+
+    # 같은 날 같은 활동명으로 반려되지 않은 확인서 기록이 있으면 중복
+    day_start = at_kst(day, time(0, 0))
+    dup = db.scalar(
+        select(func.count()).select_from(m.Participation)
+        .join(m.ParticipationDetail, m.ParticipationDetail.participation_id == m.Participation.participation_id)
+        .where(
+            m.Participation.user_id == user.user_id, m.Participation.activity_id.is_(None), m.Participation.status != "REJECTED",
+            m.Participation.started_at >= day_start, m.Participation.started_at < day_start + timedelta(days=1),
+            m.ParticipationDetail.external_title == title,
+        )
+    )
+    if dup:
+        raise HTTPException(409, "같은 날짜에 같은 활동의 확인서를 이미 제출했습니다.")
+
+    p = m.Participation(
+        user_id=user.user_id, activity_id=None, started_at=start, ended_at=end, record_source="1365", status="PENDING",
+        verification_method="OFFICIAL_SITE", verification_status="PENDING",
+    )
+    p.details = m.ParticipationDetail(
+        note="", external_title=title, external_org_name=org, external_category=category, certificate_name=original,
+    )
+    db.add(p)
+    db.flush()
+
+    # 파일은 비공개 저장소에 임의 이름으로 저장 (원래 파일명은 경로에 쓰지 않음). DB 에는 상대 경로만
+    key = f"evidence/{p.participation_id}/{uuid.uuid4().hex}{ext}"
+    path = Path(settings.upload_dir) / key
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    except OSError:
+        db.rollback()
+        raise HTTPException(500, "확인서를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.") from None
+    db.add(m.EvidenceDocument(participation_id=p.participation_id, document_type="1365_CERT", private_storage_key=key))
+    # 제출 시점 스냅샷: 분야 단가 × 1.0 (외부 활동은 가중치 미적용)
+    rate = CATEGORY_RATE[category]
+    db.add(m.SocialValueCalculation(
+        participation_id=p.participation_id, rule_id=_current_rule(db).rule_id,
+        hourly_rate_snapshot=Decimal(rate), weight_snapshot=Decimal("1.00"),
+        estimated_value_krw=Decimal(round(mins / 60 * rate)),
+    ))
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        path.unlink(missing_ok=True)  # DB 저장에 실패하면 파일도 지움
+        raise
+    db.refresh(p)
+    return participation_out(p, _latest_calcs(db, [p.participation_id]).get(p.participation_id))
+
+
+# ───────── 봉사 이력서 ─────────
+
+
+def _build_resume(db: Session, user: m.User, confirm_no: str, issued_at: datetime) -> tuple[s.ResumeDocOut, int]:
+    """승인 기록을 공고별로 묶어 이력서 내용을 만든다. (이력서, 총 승인 분)"""
+    rows = _my_records(db, user)
+    approved = sorted((p for p in rows if p.status == "APPROVED"), key=lambda p: p.started_at)
+    rejected = [p for p in rows if p.status == "REJECTED"]
+    pending = [p for p in rows if p.status == "PENDING"]
+    if not approved:
+        raise HTTPException(400, "기관 승인을 받은 활동 기록이 없어 봉사 이력서를 발급할 수 없습니다.")
+    calcs = _latest_calcs(db, [p.participation_id for p in approved])
+
+    groups: dict[uuid.UUID | None, list[m.Participation]] = {}
+    for p in approved:
+        groups.setdefault(p.activity_id, []).append(p)
+
+    cards: list[s.ResumeActivityOut] = []
+    total_minutes = 0
+    for recs in groups.values():
+        a = recs[0].activity
+        d = a.details if a else None
+        org = a.organization if a else None
+        minutes = sum(_minutes(p) for p in recs)
+        total_minutes += minutes
+        rate, weight, _ = _snapshot(recs[0], calcs.get(recs[0].participation_id))
+        approved_dates = [_kst(p.approved_at).date() for p in recs if p.approved_at]
+        cards.append(
+            s.ResumeActivityOut(
+                activity_id=str(a.activity_id) if a else None,
+                title=record_title(recs[0]),
+                category=record_category(recs[0]),
+                org_name=record_org(recs[0]),
+                org_type=org.organization_type if org else None,
+                address=(a.address or a.region_name or "") if a else "",
+                description=a.description if a else "",
+                summary=d.summary if d else "",
+                target_group=d.target_group if d else "",
+                tasks=d.tasks if d else "",
+                hours_per_session=float(d.hours_per_session) if d else 0,
+                difficulty_reason=d.difficulty_reason if d else None,
+                sessions=len(recs),
+                hours=minutes / 60,
+                value=sum(_snapshot(p, calcs.get(p.participation_id))[2] for p in recs),
+                rate=rate,
+                weight=weight,
+                first_date=_kst(recs[0].started_at).date(),
+                last_date=_kst(recs[-1].started_at).date(),
+                last_approved_at=max(approved_dates) if approved_dates else None,
+            )
+        )
+    cards.sort(key=lambda c: c.first_date)
+
+    # 승인 기록 전체 (한 건 = 이력서 04 카드 한 장, 날짜순)
+    records = []
+    for p in approved:
+        a = p.activity
+        rate, weight, value = _snapshot(p, calcs.get(p.participation_id))
+        start, end = _kst(p.started_at), _kst(p.ended_at)
+        records.append(
+            s.ResumeRecordOut(
+                participation_id=str(p.participation_id), activity_id=str(p.activity_id) if p.activity_id else None,
+                rate=rate, date=start.date(),
+                start_time=start.strftime("%H:%M"), end_time=end.strftime("%H:%M"),
+                activity_title=record_title(p),
+                org_name=record_org(p),
+                category=record_category(p),
+                hours=_minutes(p) / 60, weight=weight, value=value,
+                approved_at=_kst(p.approved_at).date() if p.approved_at else None,
+            )
+        )
+
+    total_hours = total_minutes / 60
+    weighted_hours = sum(c.hours for c in cards if c.weight > 1)
+    profile = user.profile
+    doc = s.ResumeDocOut(
+        confirm_no=confirm_no,
+        issued_at=issued_at,
+        user=s.ResumeUserOut(
+            name=user.name, email=user.email,
+            school=profile.school if profile else "", target_field=profile.target_field if profile else "",
+        ),
+        activities=cards,
+        total_hours=total_hours,
+        total_value=sum(c.value for c in cards),
+        sessions=len(approved),
+        org_count=len({c.org_name for c in cards}),
+        weighted_share=weighted_hours / total_hours if total_hours else 0,
+        approval_rate=len(approved) / (len(approved) + len(rejected)),
+        rejected_count=len(rejected),
+        pending_count=len(pending),
+        period_start=min(c.first_date for c in cards),
+        period_end=max(c.last_date for c in cards),
+        participation_ids=[str(p.participation_id) for p in approved],
+        records=records,
+    )
+    return doc, total_minutes
+
+
+def _new_confirm_no(db: Session, year: int) -> str:
+    """GSR-연도-순번(그해 발급 순서)-임의 코드 4자리"""
+    issued = db.scalar(
+        select(func.count()).select_from(m.ResumeDocument).where(m.ResumeDocument.confirm_no.like(f"GSR-{year}-%"))
+    ) or 0
+    seq = min(issued + 1, 9999)
+    code = "".join(secrets.choice(CODE_CHARS) for _ in range(4))
+    return f"GSR-{year}-{seq:04d}-{code}"
+
+
+@router.get("/me/resume", response_model=s.ResumeDocOut | None)
+def latest_resume(user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
+    r = db.scalar(
+        select(m.ResumeDocument).where(m.ResumeDocument.user_id == user.user_id).order_by(m.ResumeDocument.issued_at.desc()).limit(1)
+    )
+    return s.ResumeDocOut.model_validate(r.snapshot) if r else None
+
+
+@router.post("/me/resume", response_model=s.ResumeDocOut)
+def issue_resume(user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
+    issued_at = datetime.now(KST)
+    for _ in range(5):  # 확인번호가 겹치면(드묾) 새 코드로 다시 시도
+        confirm_no = _new_confirm_no(db, issued_at.year)
+        doc, minutes = _build_resume(db, user, confirm_no, issued_at)
+        db.add(
+            m.ResumeDocument(
+                user_id=user.user_id, confirm_no=confirm_no, total_minutes=minutes, total_value_krw=round(doc.total_value, 2),
+                snapshot=doc.model_dump(by_alias=True, mode="json"), issued_at=issued_at,
+            )
+        )
+        try:
+            db.commit()
+            return doc
+        except IntegrityError:
+            db.rollback()
+    raise HTTPException(500, "확인번호를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.")
+
+
+# ───────── 확인번호 진위 조회 (누구나) ─────────
+
+
+def _mask(name: str) -> str:
+    """김지원 → 김*원, 이훈 → 이* (web/src/lib/format.ts maskName 과 같은 규칙)"""
+    if len(name) <= 1:
+        return name
+    if len(name) == 2:
+        return name[0] + "*"
+    return name[0] + "*" * (len(name) - 2) + name[-1]
+
+
+@router.get("/verify/{confirm_no}", response_model=s.VerifyResultOut)
+def verify(confirm_no: str, db: Session = Depends(get_db)):
+    """봉사 이력서(GSR-…: 마스킹 이름) · ESG 경영 보고서(GS-…: 기관명). 발행 시점 스냅샷 기준"""
+    key = confirm_no.strip().upper()
+    rep = db.scalar(select(m.EsgReport).where(m.EsgReport.confirm_no == key, m.EsgReport.status == "PUBLISHED"))
+    if rep is not None:
+        snap = s.ReportSnapshotOut.model_validate(rep.snapshot)
+        return s.VerifyResultOut(
+            kind="CSR", confirm_no=rep.confirm_no, title=snap.org_name, year=rep.year,
+            total_value=snap.total_value, total_hours=snap.total_hours, issued_at=rep.published_at, version=rep.version,
+        )
+    r = db.scalar(select(m.ResumeDocument).where(m.ResumeDocument.confirm_no == key))
+    if r is None:
+        raise HTTPException(404, NO_RESUME)
+    doc = s.ResumeDocOut.model_validate(r.snapshot)
+    issued: date = _kst(r.issued_at).date()
+    return s.VerifyResultOut(
+        kind="RESUME", confirm_no=r.confirm_no, title=_mask(doc.user.name), year=issued.year,
+        total_value=float(r.total_value_krw), total_hours=r.total_minutes / 60, issued_at=r.issued_at,
+    )

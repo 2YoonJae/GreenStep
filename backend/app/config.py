@@ -18,6 +18,8 @@ class Settings:
     cookie_secure: bool = _bool("COOKIE_SECURE", False)
     # 데모 기능: 데모 계정 시드 + 기관 심사 승인 버튼 API
     demo_mode: bool = _bool("DEMO_MODE", True)
+    # 1365 활동확인서 등 증빙 파일 저장 폴더 (비공개 — 웹으로 서비스하지 않음). Docker 는 볼륨 /data/uploads
+    upload_dir: str = os.getenv("UPLOAD_DIR", "uploads")
 
 
 settings = Settings()

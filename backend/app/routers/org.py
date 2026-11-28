@@ -1,4 +1,5 @@
-"""기관 API (/api/v1/org) — 기관 정보, 공고(activities + activity_details) 등록·수정, 대시보드"""
+"""기관 API (/api/v1/org) — 기관 정보, 공고(activities + activity_details) 등록·수정, 활동 기록 승인·반려, 대시보드"""
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,8 +10,9 @@ from app import models as m
 from app import schemas as s
 from app.config import settings
 from app.db import get_db
-from app.deps import OrgContext, activity_out, org_out, own_activity, require_org, require_org_any
+from app.deps import OrgContext, activity_out, org_out, own_activity, parse_uuid, require_org, require_org_any
 from app.domain import REGION_CODE, judge_difficulty
+from app.records import latest_calcs, minutes, participation_out, participations_out
 
 router = APIRouter(prefix="/org")
 
@@ -18,6 +20,18 @@ router = APIRouter(prefix="/org")
 @router.get("/me", response_model=s.OrganizationOut)
 def me(ctx: OrgContext = Depends(require_org_any)):
     return org_out(ctx.org)
+
+
+@router.patch("/me", response_model=s.OrganizationOut)
+def update_profile(body: s.OrgProfileIn, ctx: OrgContext = Depends(require_org_any), db: Session = Depends(get_db)):
+    """기관 기본 소개(organization_profiles.intro) — 기관이 직접 작성. 새 ESG 경영 보고서의 기관 소개로 쓰임"""
+    org = ctx.org
+    if org.profile is None:
+        org.profile = m.OrganizationProfile(intro="")
+    org.profile.intro = body.intro.strip()
+    db.commit()
+    db.refresh(org)
+    return org_out(org)
 
 
 @router.post("/demo/approve-review", response_model=s.OrganizationOut)
@@ -138,6 +152,85 @@ def delete_activity(activity_id: str, ctx: OrgContext = Depends(require_org), db
         raise HTTPException(400, "임시저장 상태의 활동만 삭제할 수 있습니다. 게시된 활동은 마감 처리해 주세요.")
     db.delete(a)
     db.commit()
+
+
+# ───────── 활동 기록 승인 · 반려 (자기 기관 공고의 기록만) ─────────
+
+
+def _own_record(db: Session, ctx: OrgContext, participation_id: str) -> m.Participation:
+    # 같은 기록을 두 담당자가 동시에 처리하지 않도록 행 잠금
+    p = db.scalars(
+        select(m.Participation)
+        .where(m.Participation.participation_id == parse_uuid(participation_id))
+        .with_for_update(of=m.Participation)
+    ).unique().first()
+    if p is None:
+        raise HTTPException(404, "기록을 찾을 수 없습니다.")
+    if p.activity is None or p.activity.organization_id != ctx.org.organization_id:
+        raise HTTPException(403, "다른 기관의 기록입니다.")
+    if p.status != "PENDING":
+        raise HTTPException(400, "승인 대기 중인 기록만 처리할 수 있습니다.")
+    return p
+
+
+def _decide(db: Session, ctx: OrgContext, p: m.Participation, approve: bool, reason: str | None = None) -> s.ParticipationOut:
+    """participations 상태 + participation_details(처리 일시·담당자·사유) + verification_logs + record_attributions"""
+    now = datetime.now(timezone.utc)
+    if approve:
+        p.status = "APPROVED"
+        p.approved_minutes = minutes(p)  # 0.5시간 단위로 내린 기록 시간 그대로 승인
+        p.verification_status = "VERIFIED"
+        p.approved_at = now
+    else:
+        p.status = "REJECTED"
+        p.verification_status = "FAILED"
+    p.verification_method = "ORG_APPROVAL"
+    d = p.details or m.ParticipationDetail(submitted_at=p.ended_at)
+    p.details = d
+    d.reviewed_at = now
+    d.reviewed_by = ctx.member.user_id
+    d.reject_reason = None if approve else reason
+    db.add(m.VerificationLog(participation_id=p.participation_id, verifier_type="ORG_MANAGER",
+                             result="SUCCESS" if approve else "FAILED", verified_at=now))
+    attr = db.scalar(select(m.RecordAttribution).where(
+        m.RecordAttribution.participation_id == p.participation_id, m.RecordAttribution.organization_id == ctx.org.organization_id,
+    ))
+    if attr is None:
+        attr = m.RecordAttribution(participation_id=p.participation_id, organization_id=ctx.org.organization_id, attribution_basis="담당자 승인")
+        db.add(attr)
+    attr.attribution_status = p.status
+    attr.confirmed_at = now
+    db.commit()
+    db.refresh(p)
+    return participation_out(p, latest_calcs(db, [p.participation_id]).get(p.participation_id))
+
+
+@router.get("/participations", response_model=list[s.ParticipationOut])
+def list_participations(status: str = "", ctx: OrgContext = Depends(require_org), db: Session = Depends(get_db)):
+    q = (
+        select(m.Participation)
+        .join(m.Activity, m.Activity.activity_id == m.Participation.activity_id)
+        .where(m.Activity.organization_id == ctx.org.organization_id, m.Participation.status != "DRAFT")
+    )
+    if status:
+        q = q.where(m.Participation.status == status)
+    rows = list(db.scalars(q).unique())
+    out = participations_out(db, rows)
+    out.sort(key=lambda r: r.submitted_at, reverse=True)
+    return out
+
+
+@router.post("/participations/{participation_id}/approve", response_model=s.ParticipationOut)
+def approve(participation_id: str, ctx: OrgContext = Depends(require_org), db: Session = Depends(get_db)):
+    return _decide(db, ctx, _own_record(db, ctx, participation_id), approve=True)
+
+
+@router.post("/participations/{participation_id}/reject", response_model=s.ParticipationOut)
+def reject(participation_id: str, body: s.RejectIn, ctx: OrgContext = Depends(require_org), db: Session = Depends(get_db)):
+    reason = body.reason.strip()
+    if not reason:
+        raise HTTPException(400, "반려 사유를 입력해 주세요.")
+    return _decide(db, ctx, _own_record(db, ctx, participation_id), approve=False, reason=reason)
 
 
 # ───────── 대시보드 (기관 승인 기록만 집계) ─────────

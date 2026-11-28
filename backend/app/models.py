@@ -1,11 +1,11 @@
 """SQLAlchemy 모델. 테이블 정의의 기준은 alembic/versions/0001_initial_schema.sql 입니다.
-여기에는 API 가 읽고 쓰는 테이블만 매핑합니다 (실적·검증·계산 테이블은 집계 SQL 로만 사용)."""
+여기에는 API·시드가 읽고 쓰는 테이블만 매핑합니다."""
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -110,6 +110,140 @@ class Application(Base):
     status: Mapped[str] = mapped_column(String(20), server_default="APPLIED")
     applied_at: Mapped[datetime] = _now()
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    activity: Mapped[Activity] = relationship(lazy="joined")
+
+
+class Participation(Base):
+    """봉사활동 실적 — 이력서·보고서·통계의 원천. 집계에는 status=APPROVED 만 반영"""
+
+    __tablename__ = "participations"
+    participation_id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.user_id"))
+    activity_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("activities.activity_id"))
+    application_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("applications.application_id"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    approved_minutes: Mapped[int | None] = mapped_column(Integer)
+    record_source: Mapped[str] = mapped_column(String(30), server_default="GREENSTEP")
+    status: Mapped[str] = mapped_column(String(20), server_default="DRAFT")
+    verification_method: Mapped[str | None] = mapped_column(String(30))
+    verification_status: Mapped[str] = mapped_column(String(20), server_default="PENDING")
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    activity: Mapped[Activity | None] = relationship(lazy="joined")
+    details: Mapped["ParticipationDetail | None"] = relationship(back_populates="participation", uselist=False, lazy="joined", cascade="all, delete-orphan")
+    user: Mapped[User] = relationship(lazy="joined")
+
+
+class ParticipationDetail(Base):
+    """활동 기록 확장 (0006) — 제출 메모 · 제출/처리 일시 · 처리 담당자 · 반려 사유"""
+
+    __tablename__ = "participation_details"
+    participation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("participations.participation_id"), primary_key=True)
+    note: Mapped[str] = mapped_column(String(500), server_default="")
+    submitted_at: Mapped[datetime] = _now()
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.user_id"))
+    reject_reason: Mapped[str | None] = mapped_column(String(500))
+    # 1365 활동확인서 기록 (0008) — 우리 공고가 없는 외부 활동의 정보. GreenStep 기록은 NULL
+    external_title: Mapped[str | None] = mapped_column(String(255))
+    external_org_name: Mapped[str | None] = mapped_column(String(200))
+    external_category: Mapped[str | None] = mapped_column(String(100))
+    certificate_name: Mapped[str | None] = mapped_column(String(255))
+
+    participation: Mapped[Participation] = relationship(back_populates="details")
+
+
+class EvidenceDocument(Base):
+    """실적 증빙서류. 파일은 비공개 저장소(UPLOAD_DIR)에 두고 경로만 저장 — 공개 URL 없음"""
+
+    __tablename__ = "evidence_documents"
+    document_id: Mapped[uuid.UUID] = _pk()
+    participation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("participations.participation_id"))
+    document_type: Mapped[str] = mapped_column(String(50))
+    private_storage_key: Mapped[str] = mapped_column(Text)
+    uploaded_at: Mapped[datetime] = _now()
+
+
+class VerificationLog(Base):
+    __tablename__ = "verification_logs"
+    verification_id: Mapped[uuid.UUID] = _pk()
+    participation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("participations.participation_id"))
+    verifier_type: Mapped[str] = mapped_column(String(30))
+    result: Mapped[str] = mapped_column(String(30))
+    verified_at: Mapped[datetime] = _now()
+
+
+class RecordAttribution(Base):
+    __tablename__ = "record_attributions"
+    attribution_id: Mapped[uuid.UUID] = _pk()
+    participation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("participations.participation_id"))
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.organization_id"))
+    attribution_status: Mapped[str] = mapped_column(String(20), server_default="PENDING")
+    attribution_basis: Mapped[str | None] = mapped_column(String(50))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ValuationRule(Base):
+    __tablename__ = "valuation_rules"
+    rule_id: Mapped[uuid.UUID] = _pk()
+    version: Mapped[str] = mapped_column(String(30), unique=True)
+    maximum_weight: Mapped[Decimal] = mapped_column(Numeric(4, 2))
+
+
+class SocialValueCalculation(Base):
+    """단가·가중치는 기록 제출 시점 스냅샷"""
+
+    __tablename__ = "social_value_calculations"
+    calculation_id: Mapped[uuid.UUID] = _pk()
+    participation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("participations.participation_id"))
+    rule_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("valuation_rules.rule_id"))
+    hourly_rate_snapshot: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    weight_snapshot: Mapped[Decimal] = mapped_column(Numeric(4, 2))
+    estimated_value_krw: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    calculated_at: Mapped[datetime] = _now()
+
+
+class EsgReport(Base):
+    """ESG 경영 보고서 (0007). snapshot = 발행 시점 집계(API ReportSnapshot JSON 그대로)"""
+
+    __tablename__ = "esg_reports"
+    report_id: Mapped[uuid.UUID] = _pk()
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.organization_id"))
+    year: Mapped[int] = mapped_column(Integer)
+    version: Mapped[int] = mapped_column(Integer)
+    design: Mapped[str] = mapped_column(String(1), server_default="A")
+    status: Mapped[str] = mapped_column(String(20), server_default="DRAFT")
+    headline: Mapped[str] = mapped_column(String(100), server_default="")
+    greeting: Mapped[str] = mapped_column(Text, server_default="")
+    signer: Mapped[str] = mapped_column(String(100), server_default="")
+    intro: Mapped[str] = mapped_column(Text, server_default="")
+    highlights: Mapped[str] = mapped_column(Text, server_default="")
+    plan: Mapped[str] = mapped_column(Text, server_default="")
+    ai_usage_greeting: Mapped[int] = mapped_column(Integer, server_default="0")
+    ai_usage_intro: Mapped[int] = mapped_column(Integer, server_default="0")
+    snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    confirm_no: Mapped[str | None] = mapped_column(String(20), unique=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+    organization: Mapped[Organization] = relationship(lazy="joined")
+
+
+class ResumeDocument(Base):
+    """봉사 이력서 발급본 (0005). snapshot = 발급 시점 이력서 내용(API ResumeDoc JSON 그대로)"""
+
+    __tablename__ = "resume_documents"
+    resume_id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.user_id"))
+    confirm_no: Mapped[str] = mapped_column(String(20), unique=True)
+    total_minutes: Mapped[int] = mapped_column(Integer)
+    total_value_krw: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+    issued_at: Mapped[datetime] = _now()
 
 
 # ───────── 확장 테이블 (1:1) ─────────

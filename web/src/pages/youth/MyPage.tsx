@@ -107,7 +107,6 @@ function Body() {
                     <td>{ended ? <span className="st st-gray">활동 종료</span> : started ? <span className="st st-green">활동 중</span> : <span className="st st-blue">시작 D-{daysUntil(a.activityStartDate)}</span>}</td>
                     <td className="num">
                       <div className="flex justify-end gap-2">
-                        {started && <Link className="button small primary" to={`/me/records/new?activity=${a.id}`}>기록 제출</Link>}
                         {!started && <button className="button small" onClick={() => cancel(a.id)}>신청 취소</button>}
                       </div>
                     </td>

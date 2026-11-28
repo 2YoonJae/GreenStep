@@ -24,6 +24,7 @@ import { judgeDifficulty } from '../../lib/difficulty';
 import { hoursBetween, rateOf, socialValue } from '../../lib/sroi';
 import { approvalRate, buildSnapshot, sumHours, sumValue, uniqueYouth } from '../../lib/aggregate';
 import { daysUntil, maskName, today } from '../../lib/format';
+import { buildResumeDoc } from '../../lib/resume';
 
 const wait = (ms = 150) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
@@ -142,6 +143,13 @@ function confirmNo(year: number, orgId: string) {
 function ownReport(d: MockDb, org: Organization, id: string): CsrReport {
   const r = d.csr_reports.find((x) => x.id === id) ?? fail(404, '보고서를 찾을 수 없습니다.');
   if (r.orgId !== org.id) fail(403, '다른 기관의 보고서입니다.');
+  return normalizeReport(r);
+}
+
+/** 예전 저장분(테마 teal·green·navy, 인사말 제목·서명 없음)을 새 형식으로 보정 (제자리 수정) */
+function normalizeReport(r: CsrReport): CsrReport {
+  if (!['A', 'B', 'C'].includes(r.theme)) r.theme = 'A';
+  r.sections = Object.assign({ headline: '', greeting: '', signer: '', intro: '', highlights: '', plan: '' }, r.sections);
   return r;
 }
 
@@ -382,7 +390,7 @@ export const mockApi: Api = {
       const p: Participation = {
         id: nextId(d, 'p'), userId: user.id, userName: user.name, activityId: null, orgId: null, activityTitle: input.activityTitle.trim(), orgName: input.orgName.trim(),
         category: input.category, source: '1365', date: input.date, startTime: input.startTime, endTime: input.endTime, hours,
-        rateSnapshot: rate, weightSnapshot: 1, valueKrw: socialValue(hours, rate, 1), status: 'EXTERNAL_PENDING', note: input.note.trim(),
+        rateSnapshot: rate, weightSnapshot: 1, valueKrw: socialValue(hours, rate, 1), status: 'EXTERNAL_PENDING', note: '',
         // 목업은 파일명만 보관. 실서버는 csr/files 스토리지에 업로드
         certificateName: input.certificate!.name, rejectReason: null, submittedAt: now(), reviewedAt: null,
       };
@@ -397,21 +405,25 @@ export const mockApi: Api = {
       await wait(80);
       const { d, user } = await requireYouth();
       const r = d.resumes.filter((x) => x.userId === user.id).at(-1);
-      return r?.doc ?? null;
+      // 예전 형식(items) 발급본은 새 이력서 양식으로 그릴 수 없음 → 미발급으로 취급
+      return r && Array.isArray(r.doc.activities) ? r.doc : null;
     },
     async issue() {
       await wait();
       const { d, user } = await requireYouth();
-      const approved = d.participations.filter((p) => p.userId === user.id && p.status === 'APPROVED').sort((a, b) => a.date.localeCompare(b.date));
-      if (approved.length === 0) fail(400, '승인된 활동 기록이 없어 이력서를 발급할 수 없습니다.');
-      const doc: ResumeDoc = {
-        confirmNo: `GSR-${new Date().getFullYear()}-${user.id.replace(/\D/g, '').padStart(4, '0').slice(-4)}-${rand4()}`,
+      const records = d.participations.filter((p) => p.userId === user.id);
+      if (!records.some((p) => p.status === 'APPROVED')) fail(400, '기관 승인을 받은 활동 기록이 없어 봉사 이력서를 발급할 수 없습니다.');
+      // 확인번호 GSR-연도-순번(그해 발급 순서)-코드 (서버와 같은 형식)
+      const year = new Date().getFullYear();
+      const seq = d.resumes.filter((x) => x.doc.confirmNo.startsWith(`GSR-${year}-`)).length + 1;
+      const doc: ResumeDoc = buildResumeDoc({
+        confirmNo: `GSR-${year}-${String(Math.min(seq, 9999)).padStart(4, '0')}-${rand4()}`,
         issuedAt: now(),
-        user: { name: user.name, school: user.school, targetField: user.targetField },
-        items: approved.map(({ id, activityTitle, orgName, category, date, hours, weightSnapshot, valueKrw }) => ({ id, activityTitle, orgName, category, date, hours, weightSnapshot, valueKrw })),
-        totalHours: sumHours(approved),
-        totalValue: sumValue(approved),
-      };
+        user: { name: user.name, email: user.email, school: user.school, targetField: user.targetField },
+        records,
+        activities: d.activities,
+        organizations: d.organizations,
+      });
       d.resumes.push({ userId: user.id, doc });
       save();
       return doc;
@@ -437,6 +449,14 @@ export const mockApi: Api = {
     async me() {
       await wait(60);
       return (await requireOrg(false)).org;
+    },
+    async updateProfile(input) {
+      await wait();
+      const { org } = await requireOrg(false);
+      if (input.intro.length > 1000) fail(400, '기관 소개는 1,000자 이하로 입력해 주세요.');
+      org.intro = input.intro.trim();
+      save();
+      return org;
     },
     async dashboard() {
       await wait();
@@ -554,7 +574,10 @@ export const mockApi: Api = {
     async list() {
       await wait();
       const { d, org } = await requireOrg();
-      return d.csr_reports.filter((r) => r.orgId === org.id).sort((a, b) => b.year - a.year || b.version - a.version);
+      return d.csr_reports
+        .filter((r) => r.orgId === org.id)
+        .map(normalizeReport)
+        .sort((a, b) => b.year - a.year || b.version - a.version);
     },
     async create(year) {
       await wait();
@@ -562,8 +585,9 @@ export const mockApi: Api = {
       if (d.csr_reports.some((r) => r.orgId === org.id && r.year === year && r.status !== 'PUBLISHED')) fail(409, `${year}년 작성 중인 보고서가 이미 있습니다.`);
       const versions = d.csr_reports.filter((r) => r.orgId === org.id && r.year === year).length;
       const r: CsrReport = {
-        id: nextId(d, 'r'), orgId: org.id, year, version: versions + 1, theme: 'teal', status: 'DRAFT',
-        sections: { greeting: '', intro: org.intro, highlights: '', plan: '' }, aiUsage: { greeting: 0, intro: 0 },
+        id: nextId(d, 'r'), orgId: org.id, year, version: versions + 1, theme: 'A', status: 'DRAFT',
+        // 기관 소개는 기관 기본 소개로 시작 (보고서마다 고칠 수 있음)
+        sections: { headline: '', greeting: '', signer: `${org.name}장`, intro: org.intro, highlights: '', plan: '' }, aiUsage: { greeting: 0, intro: 0 },
         snapshot: null, confirmNo: null, paidAt: null, publishedAt: null, createdAt: now(), updatedAt: now(),
       };
       d.csr_reports.push(r);

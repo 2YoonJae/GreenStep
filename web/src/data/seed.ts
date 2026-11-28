@@ -318,8 +318,8 @@ export const seedFaqs: Faq[] = [
 
 export const seedReports: CsrReport[] = [
   {
-    id: 'r-seed-1', orgId: 'o2', year: 2025, version: 1, theme: 'teal', status: 'PUBLISHED',
-    sections: { greeting: '', intro: '', highlights: '', plan: '' }, aiUsage: { greeting: 0, intro: 0 },
+    id: 'r-seed-1', orgId: 'o2', year: 2025, version: 1, theme: 'A', status: 'PUBLISHED',
+    sections: { headline: '', greeting: '', signer: '', intro: '', highlights: '', plan: '' }, aiUsage: { greeting: 0, intro: 0 },
     snapshot: {
       orgId: 'o2', orgName: '마포 청년배움센터', year: 2025, totalValue: 4_458_240, totalHours: 360, youthCount: 18, approvedCount: 120, rejectedCount: 4, approvalRate: 0.968, activityCount: 3,
       monthly: [], byActivity: [], generatedAt: '2026-01-15T09:00:00.000Z',

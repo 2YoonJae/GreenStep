@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 T = TypeVar("T")
+_Date = date
 
 OrgType = Literal["WELFARE_CENTER", "WELFARE_FACILITY", "NONPROFIT", "PUBLIC", "COMPANY", "OTHER"]
 Category = Literal["education", "care", "environment", "health"]
@@ -144,6 +145,239 @@ class PlatformStatsOut(Camel):
     total_value: float
 
 
+class ApplicationViewOut(Camel):
+    """applications + activities. 화면 상태는 APPLIED / CANCELLED 두 가지 (APPROVED 는 APPLIED 로 표시)"""
+
+    id: str
+    activity_id: str
+    user_id: str
+    status: Literal["APPLIED", "CANCELLED"]
+    created_at: datetime
+    activity: ActivityOut
+
+
+class ParticipationOut(Camel):
+    """participations + 공고·기관 이름 + 사회적 가치 계산(제출 시점 스냅샷). 일시는 한국 시간 기준"""
+
+    id: str
+    user_id: str
+    user_name: str
+    activity_id: str | None
+    org_id: str | None
+    activity_title: str
+    org_name: str
+    category: str
+    source: str
+    date: _Date  # 필드 이름 date 가 타입 date 를 가리지 않도록 별칭 사용
+    start_time: str
+    end_time: str
+    hours: float
+    rate_snapshot: float
+    weight_snapshot: float
+    value_krw: float
+    status: Literal["PENDING", "APPROVED", "REJECTED", "EXTERNAL_PENDING"]
+    note: str = ""
+    certificate_name: str | None = None
+    reject_reason: str | None = None
+    submitted_at: datetime
+    reviewed_at: datetime | None
+
+
+class ResumeUserOut(Camel):
+    name: str
+    email: str
+    school: str
+    target_field: str
+
+
+class ResumeActivityOut(Camel):
+    """이력서 제2면 활동 카드 한 장 = 한 공고의 승인 기록 묶음"""
+
+    activity_id: str | None
+    title: str
+    category: str
+    org_name: str
+    org_type: str | None
+    address: str
+    description: str
+    summary: str
+    target_group: str
+    tasks: str
+    hours_per_session: float
+    difficulty_reason: str | None
+    sessions: int
+    hours: float
+    value: float
+    rate: float
+    weight: float
+    first_date: date
+    last_date: date
+    last_approved_at: date | None
+
+
+class ResumeRecordOut(Camel):
+    """이력서 「04. 기관 승인 봉사활동 기록」 카드 한 장 = 기관 승인 기록 한 건 (한국 시간)"""
+
+    participation_id: str
+    activity_id: str | None = None  # 공고 정보(장소·기관 유형·업무)는 activities 의 같은 공고에서
+    date: _Date
+    start_time: str
+    end_time: str
+    activity_title: str
+    org_name: str
+    category: str
+    hours: float
+    rate: float = 0  # 제출 시점 단가 스냅샷
+    weight: float
+    value: float
+    approved_at: _Date | None
+
+
+class ResumeDocOut(Camel):
+    """봉사 이력서 발급본. resume_documents.snapshot 에 이 JSON 그대로 저장 (발급 후 고정)"""
+
+    confirm_no: str
+    issued_at: datetime
+    user: ResumeUserOut
+    activities: list[ResumeActivityOut]
+    total_hours: float
+    total_value: float
+    sessions: int  # 승인 기록 건수
+    org_count: int
+    weighted_share: float  # 가중치(>1.0) 적용 활동 시간 비중 0~1
+    approval_rate: float  # 승인 / (승인 + 반려)
+    rejected_count: int
+    pending_count: int
+    period_start: date
+    period_end: date
+    participation_ids: list[str]
+    # 승인 기록 전체 (날짜순). 이 항목이 생기기 전 발급본에는 없음 → 빈 목록
+    records: list[ResumeRecordOut] = Field(default_factory=list)
+
+
+ReportDesign = Literal["A", "B", "C"]
+
+
+class MonthlyStatOut(Camel):
+    month: int  # 1~12
+    value: float
+    hours: float
+    records: int
+    youth: int
+
+
+class ActivityStatOut(Camel):
+    activity_id: str | None
+    title: str
+    category: str
+    value: float
+    hours: float
+    youth: int
+    records: int = 0
+    weight: float = 1.0  # 제출 시점 가중치 스냅샷 (활동 안에서 가장 높은 값)
+
+
+class ReportSnapshotOut(Camel):
+    """기관 연간 집계 (기관 승인 기록만, 봉사자 개인정보 없이 인원수만). 발행 시 esg_reports.snapshot 에 고정"""
+
+    org_id: str
+    org_name: str
+    org_type: str = ""
+    year: int
+    total_value: float
+    total_hours: float
+    youth_count: int
+    approved_count: int
+    rejected_count: int
+    pending_count: int = 0
+    approval_rate: float
+    activity_count: int
+    weighted_share: float = 0  # 가중치(>1.0) 적용 기록의 시간 비중 0~1
+    monthly: list[MonthlyStatOut]
+    by_activity: list[ActivityStatOut]
+    generated_at: datetime
+
+
+class ReportSectionsOut(Camel):
+    headline: str = ""  # 인사말 제목 (한 줄)
+    greeting: str = ""  # 인사말
+    signer: str = ""  # 기관장 서명 (직함 · 이름)
+    intro: str = ""  # 기관 소개 — 기관이 직접 작성
+    highlights: str = ""  # 주요 활동과 성과
+    plan: str = ""  # 내년 계획 (줄마다 "시기 | 내용")
+
+
+class ReportSectionsIn(Camel):
+    """보낸 항목만 수정"""
+
+    headline: str | None = Field(None, max_length=100)
+    greeting: str | None = Field(None, max_length=2000)
+    signer: str | None = Field(None, max_length=100)
+    intro: str | None = Field(None, max_length=1000)
+    highlights: str | None = Field(None, max_length=2000)
+    plan: str | None = Field(None, max_length=2000)
+
+
+class AiUsageOut(Camel):
+    greeting: int
+    intro: int
+
+
+class CsrReportOut(Camel):
+    """ESG 경영 보고서 (esg_reports). theme = 디자인 A/B/C"""
+
+    id: str
+    org_id: str
+    year: int
+    version: int
+    theme: ReportDesign
+    status: Literal["DRAFT", "PAID", "PUBLISHED"]
+    sections: ReportSectionsOut
+    ai_usage: AiUsageOut
+    snapshot: ReportSnapshotOut | None
+    confirm_no: str | None
+    paid_at: datetime | None
+    published_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReportCreateIn(Camel):
+    year: int = Field(ge=2000, le=2100)
+
+
+class ReportUpdateIn(Camel):
+    theme: ReportDesign | None = None
+    sections: ReportSectionsIn | None = None
+
+
+class AiDraftIn(Camel):
+    section: Literal["greeting", "intro"]
+    memo: str = Field("", max_length=300)
+
+
+class AiDraftOut(Camel):
+    text: str
+    report: CsrReportOut
+
+
+class OrgProfileIn(Camel):
+    """organization_profiles — 기관이 직접 고칠 수 있는 항목 (기관 소개)"""
+
+    intro: str = Field(max_length=1000)
+
+
+class VerifyResultOut(Camel):
+    kind: Literal["CSR", "RESUME"]
+    confirm_no: str
+    title: str
+    year: int
+    total_value: float
+    total_hours: float
+    issued_at: datetime
+    version: int | None = None
+
+
 # ───────── 입력 ─────────
 
 EMAIL = r"^\S+@\S+\.\S+$"
@@ -232,3 +466,20 @@ class ActivityIn(Camel):
 
 class ActivityStatusIn(Camel):
     status: ActivityStatus
+
+
+HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class ParticipationIn(Camel):
+    """활동 기록 제출 → participations + participation_details + record_attributions + social_value_calculations"""
+
+    activity_id: str
+    date: _Date
+    start_time: str = Field(pattern=HHMM)
+    end_time: str = Field(pattern=HHMM)
+    note: str = Field("", max_length=500)
+
+
+class RejectIn(Camel):
+    reason: str = Field(max_length=500)

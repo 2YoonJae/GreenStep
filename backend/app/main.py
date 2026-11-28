@@ -3,14 +3,16 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.routers import auth, org, public
+from app.routers import auth, org, public, reports, youth
 
 API = "/api/v1"
 
 app = FastAPI(title="GreenStep API", version="0.1.0", docs_url=f"{API}/docs", openapi_url=f"{API}/openapi.json")
 
 app.include_router(auth.router, prefix=API)
+app.include_router(reports.router, prefix=API)  # /org/reports — org 라우터보다 먼저
 app.include_router(org.router, prefix=API)
+app.include_router(youth.router, prefix=API)
 app.include_router(public.router, prefix=API)
 
 
@@ -27,7 +29,7 @@ async def validation_error(_: Request, exc: RequestValidationError) -> JSONRespo
     return JSONResponse({"detail": f"입력값을 확인해 주세요. ({field})"}, status_code=422)
 
 
-# 아직 서버에 없는 기능 (신청·활동 기록·이력서·CSR 보고서 등) → 501 + 안내 문구
+# 아직 서버에 없는 기능 (1365 확인서 기록 제출 등) → 501 + 안내 문구
 # 반드시 다른 라우터 뒤에 등록 (가장 마지막에 매칭)
 @app.api_route(f"{API}/{{rest:path}}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
 def not_implemented(rest: str) -> JSONResponse:

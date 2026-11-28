@@ -37,12 +37,15 @@ export function monthly(list: Participation[], year: number): MonthlyStat[] {
 }
 
 export function byActivity(list: Participation[]): ActivityStat[] {
-  const map = new Map<string, ActivityStat & { ids: Set<string> }>();
+  const map = new Map<string, Required<ActivityStat> & { ids: Set<string> }>();
   approvedOnly(list).forEach((p) => {
     const key = p.activityId ?? p.activityTitle;
-    const row = map.get(key) ?? { activityId: p.activityId, title: p.activityTitle, category: p.category, value: 0, hours: 0, youth: 0, ids: new Set<string>() };
+    const row =
+      map.get(key) ?? { activityId: p.activityId, title: p.activityTitle, category: p.category, value: 0, hours: 0, youth: 0, records: 0, weight: 1, ids: new Set<string>() };
     row.value += p.valueKrw;
     row.hours += p.hours;
+    row.records += 1;
+    row.weight = Math.max(row.weight, p.weightSnapshot);
     row.ids.add(p.userId);
     map.set(key, row);
   });
@@ -51,22 +54,29 @@ export function byActivity(list: Participation[]): ActivityStat[] {
     .sort((a, b) => b.value - a.value);
 }
 
-/** 기관 연간 집계 스냅샷 (봉사자 개인정보 없이 인원수만) */
-export function buildSnapshot(org: Pick<Organization, 'id' | 'name'>, all: Participation[], year: number): ReportSnapshot {
+/** 기관 연간 집계 스냅샷 (봉사자 개인정보 없이 인원수만). 서버 routers/reports.py build_snapshot 과 같은 규칙 */
+export function buildSnapshot(org: Pick<Organization, 'id' | 'name'> & Partial<Pick<Organization, 'organizationType'>>, all: Participation[], year: number): ReportSnapshot {
   const list = all.filter((p) => p.orgId === org.id && Number(p.date.slice(0, 4)) === year);
+  const approved = approvedOnly(list);
+  const hours = sumHours(list);
+  const weighted = approved.filter((p) => p.weightSnapshot > 1).reduce((s, p) => s + p.hours, 0);
+  const acts = byActivity(list);
   return {
     orgId: org.id,
     orgName: org.name,
+    orgType: org.organizationType ?? '',
     year,
     totalValue: sumValue(list),
-    totalHours: sumHours(list),
+    totalHours: hours,
     youthCount: uniqueYouth(list),
-    approvedCount: list.filter((p) => p.status === 'APPROVED').length,
+    approvedCount: approved.length,
     rejectedCount: list.filter((p) => p.status === 'REJECTED').length,
+    pendingCount: list.filter((p) => p.status === 'PENDING').length,
     approvalRate: approvalRate(list),
-    activityCount: byActivity(list).length,
+    activityCount: acts.length,
+    weightedShare: hours ? weighted / hours : 0,
     monthly: monthly(list, year),
-    byActivity: byActivity(list),
+    byActivity: acts,
     generatedAt: new Date().toISOString(),
   };
 }

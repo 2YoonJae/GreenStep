@@ -119,6 +119,8 @@ export interface Api {
 
   org: {
     me(): Promise<Organization>;
+    /** 기관 기본 소개(organization_profiles.intro) 수정 — 새 ESG 경영 보고서의 기관 소개로 쓰임 */
+    updateProfile(input: { intro: string }): Promise<Organization>;
     dashboard(): Promise<OrgDashboard>;
     activities(): Promise<Activity[]>;
     activity(id: string): Promise<Activity>;

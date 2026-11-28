@@ -61,6 +61,7 @@ export const httpApi: Api = {
 
   org: {
     me: () => http.get(EP.org.me),
+    updateProfile: (input) => http.patch(EP.org.me, input),
     dashboard: () => http.get(EP.org.dashboard),
     activities: () => http.get(EP.org.activities),
     activity: (id) => http.get(EP.org.activity(id)),
