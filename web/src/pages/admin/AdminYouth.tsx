@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api';
 import type { AccountStatus } from '../../data/types';
 import { openForm } from '../popup/FormWindows';
+import { residenceText } from '../../components/ResidenceFields';
+import { openPerson } from '../popup/PersonWindow';
 import { SubPage } from '../../components/SubPage';
 import { RequireRole } from '../../components/Guards';
 import { Empty, ErrorBox, Kpis, Loading } from '../../components/ui';
@@ -21,16 +23,38 @@ const METHOD = Object.fromEntries(PAY_METHODS) as Record<string, string>;
 export const openResume = (no: string) => openPopup(`/popup/admin/resume/${encodeURIComponent(no)}`, `greenstep-resume-${no}`, { width: 920, height: 900 });
 
 function List() {
+  const notify = useToast();
   const { data, error, loading, reload } = useAsync(() => api.admin.youths(), []);
   const [q, setQ] = useState('');
+  useEffect(
+    () =>
+      onPopupMessage((msg) => {
+        if (msg.type === 'greenstep:saved' && msg.target === 'youth') {
+          notify(msg.message);
+          reload();
+        }
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox message={error} onRetry={reload} />;
+  const remove = async (id: string, name: string) => {
+    if (!confirm(`${name}님의 계정을 삭제할까요? 개인정보는 지워지고 다시 로그인할 수 없습니다. 봉사 기록 수치는 남습니다.`)) return;
+    try {
+      await api.admin.deleteUser(id);
+      notify('계정을 삭제했습니다.');
+      reload();
+    } catch (e) {
+      notify(errorMessage(e));
+    }
+  };
   const kw = q.trim().toLowerCase();
-  const rows = (data ?? []).filter((r) => !kw || `${r.user.name} ${r.user.email} ${r.user.school}`.toLowerCase().includes(kw));
+  const rows = (data ?? []).filter((r) => !kw || `${r.user.name} ${r.user.email} ${r.user.school} ${residenceText(r.user)}`.toLowerCase().includes(kw));
   return (
     <>
       <div className="filter-row">
-        <input className="w-auto" style={{ minWidth: 320, minHeight: 44 }} type="search" placeholder="이름 · 이메일 · 학교 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="청년 회원 검색" />
+        <input className="w-auto" style={{ minWidth: 320, minHeight: 44 }} type="search" placeholder="이름 · 이메일 · 학교 · 지역 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="청년 회원 검색" />
         <p className="text-[15px] text-muted"><strong className="text-ink">{rows.length}명</strong>의 청년 회원</p>
       </div>
       {rows.length === 0 ? (
@@ -40,12 +64,13 @@ function List() {
           <thead>
             <tr>
               <th>이름</th>
-              <th>이메일 · 학교</th>
+              <th>이메일 · 거주 지역</th>
               <th>가입일</th>
               <th className="num">승인 시간</th>
               <th className="num">사회적 가치</th>
               <th className="num">기록 · 이력서</th>
               <th>상태</th>
+              <th className="num">관리</th>
             </tr>
           </thead>
           <tbody>
@@ -54,7 +79,7 @@ function List() {
                 <td><Link className="font-bold hover:text-hover hover:underline" to={`/admin/youth/${r.user.id}`}>{r.user.name}</Link></td>
                 <td>
                   {r.user.email}
-                  <p className="text-[13px] text-muted">{r.user.school || '학교 미입력'}</p>
+                  <p className="text-[13px] text-muted">{residenceText(r.user) || '거주 지역 미입력'}{r.user.school ? ` · ${r.user.school}` : ''}</p>
                 </td>
                 <td className="whitespace-nowrap">{dateDot(r.user.createdAt)}</td>
                 <td className="num">{num(r.approvedHours)}h</td>
@@ -64,6 +89,15 @@ function List() {
                   {r.pendingExternal > 0 && <p className="text-[12px] text-muted">1365 검증 대기 {r.pendingExternal}</p>}
                 </td>
                 <td><AccountBadge status={r.user.accountStatus} /></td>
+                <td className="num">
+                  {r.user.accountStatus !== 'WITHDRAWN' && (
+                    <div className="flex justify-end gap-2">
+                      <button className="button small" onClick={() => openPerson.youth(r.user.id)}>보기</button>
+                      <button className="button small" onClick={() => openForm.youth(r.user.id)}>수정</button>
+                      <button className="button small danger" onClick={() => remove(r.user.id, r.user.name)}>삭제</button>
+                    </div>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -135,7 +169,7 @@ function Detail({ id }: { id: string }) {
           <div><dt>이름</dt><dd>{user.name}</dd></div>
           <div><dt>이메일</dt><dd>{user.email}</dd></div>
           <div><dt>학교 · 전공</dt><dd>{user.school || '—'}</dd></div>
-          <div><dt>희망 분야</dt><dd>{user.targetField || '—'}</dd></div>
+          <div><dt>현재 거주 지역</dt><dd>{residenceText(user) || '—'}</dd></div>
           <div><dt>마케팅 수신</dt><dd>{user.marketingConsent ? '동의' : '미동의'}</dd></div>
           <div><dt>가입일</dt><dd>{dateDot(user.createdAt)}</dd></div>
           <div><dt>계정 상태</dt><dd><AccountBadge status={user.accountStatus} /></dd></div>

@@ -8,6 +8,8 @@ import {
   ApiError,
   REGION_CODE,
   REGIONS,
+  nearRank,
+  type Region,
   type Activity,
   type ActivityInput,
   type AdminOrgDetail,
@@ -26,7 +28,7 @@ import {
 } from '../../data/types';
 import { db, getSession, nextId, save, setSession, sha256, type MockDb } from './db';
 import { judgeDifficulty } from '../../lib/difficulty';
-import { hoursBetween, PRICES, rateOf, REPORT_FREE_REVISIONS, socialValue, weightOf } from '../../lib/sroi';
+import { hoursBetween, PRICES, rateOf, REPORT_FREE_REVISIONS, RESUME_FREE_REISSUES, socialValue, weightOf } from '../../lib/sroi';
 import { approvalRate, buildSnapshot, sumHours, sumValue, uniqueYouth } from '../../lib/aggregate';
 import { daysUntil, maskName, today } from '../../lib/format';
 import { buildResumeDoc } from '../../lib/resume';
@@ -172,7 +174,6 @@ function applyInput(a: Activity, i: ActivityInput, status: Activity['status']) {
     hoursPerSession: details.hoursPerSession,
     targetGroup: details.targetGroup.trim(),
     tasks: details.tasks.trim(),
-    individualSupport: details.individualSupport,
     status,
     updatedAt: now(),
   });
@@ -253,6 +254,12 @@ function normalizeReport(r: CsrReport): CsrReport {
   return r;
 }
 
+/** 봉사 이력서 무료 재발급 남은 횟수 (서버 youth.py _resume_free_left 와 같은 규칙) */
+function resumeFreeLeft(d: MockDb, userId: string) {
+  const paid = new Set(d.payments.filter((p) => p.userId === userId && p.kind === 'RESUME').map((p) => p.targetId));
+  return d.resumes.filter((r) => r.userId === userId).reduce((left, r) => (paid.has(r.doc.confirmNo) ? RESUME_FREE_REISSUES : Math.max(0, left - 1)), 0);
+}
+
 function pay(d: MockDb, userId: string, orgId: string | null, kind: 'RESUME' | 'REPORT', targetId: string, method: PayMethod) {
   if (!['CARD', 'TRANSFER', 'EASY'].includes(method)) fail(400, '결제 수단을 선택해 주세요.');
   d.payments.push({ id: nextId(d, 'pay'), userId, orgId, kind, targetId, amountKrw: kind === 'RESUME' ? PRICES.resume : PRICES.report, method, paidAt: now() });
@@ -297,7 +304,7 @@ function orgFields(input: AdminOrgInput) {
   if (!/^\S+@\S+\.\S+$/.test(input.contactEmail)) fail(400, '기관 공식 이메일 형식을 확인해 주세요.');
   return {
     name: input.name.trim(), organizationType: input.organizationType, businessNo: biz, address: input.address.trim(),
-    contactEmail: input.contactEmail.trim().toLowerCase(), intro: input.intro.trim(), verificationStatus: input.verificationStatus,
+    contactEmail: input.contactEmail.trim().toLowerCase(), verificationStatus: input.verificationStatus,
   };
 }
 
@@ -321,10 +328,10 @@ function anonymize(d: MockDb, role: 'YOUTH' | 'ORG', subjectId: string) {
     });
     d.saved = d.saved.filter((x) => x.userId !== user.id);
     d.resumes.filter((r) => r.userId === user.id).forEach((r) => {
-      r.doc.user = { name: WITHDRAWN_NAME, email: '', school: '', targetField: '' };
+      r.doc.user = { name: WITHDRAWN_NAME, email: '', school: '' };
     });
     d.participations.filter((p) => p.userId === user.id).forEach((p) => (p.userName = WITHDRAWN_NAME));
-    Object.assign(user, { name: WITHDRAWN_NAME, email: anonymous, school: '', targetField: '', marketingConsent: false, accountStatus: 'WITHDRAWN', updatedAt: now() });
+    Object.assign(user, { name: WITHDRAWN_NAME, email: anonymous, school: '', residenceRegion: '', residenceCity: '', marketingConsent: false, accountStatus: 'WITHDRAWN', updatedAt: now() });
   } else {
     const m = d.org_members.find((x) => x.id === subjectId)!;
     Object.assign(m, { name: WITHDRAWN_NAME, email: anonymous, phone: '', department: '', position: '', membershipStatus: 'REMOVED', accountStatus: 'WITHDRAWN' });
@@ -362,7 +369,8 @@ export const mockApi: Api = {
       if (emailTaken(d, email)) fail(409, '이미 가입된 이메일입니다.');
       const user: User = {
         id: nextId(d, 'u'), email, name: input.name.trim(), accountStatus: 'ACTIVE', createdAt: now(), updatedAt: now(),
-        school: input.profile.school.trim(), targetField: input.profile.targetField, marketingConsent: input.profile.marketingConsent,
+        school: input.profile.school.trim(), residenceRegion: input.profile.residenceRegion, residenceCity: input.profile.residenceCity.trim(),
+        marketingConsent: input.profile.marketingConsent,
       };
       d.users.push(user);
       d.credentials.push({ subjectType: 'YOUTH', subjectId: user.id, email, passwordHash: await sha256(input.password) });
@@ -378,7 +386,7 @@ export const mockApi: Api = {
       const org = key?.organizationId ? d.organizations.find((o) => o.id === key.organizationId) : undefined;
       if (!org) fail(404, '코드가 잘못되었거나 없는 코드입니다.');
       if (org!.verificationStatus !== 'APPROVED') fail(403, '이용이 중지된 기관입니다. GreenStep 관리자에게 문의해 주세요.');
-      return { orgName: org!.name };
+      return { orgName: org!.name, needsIntro: !org!.intro.trim() };
     },
     async signupOrg(input) {
       await wait();
@@ -390,6 +398,9 @@ export const mockApi: Api = {
       if (!key || !key.organizationId) fail(400, '유효하지 않은 기관 코드 키입니다. GreenStep 관리자에게 발급받은 키를 확인해 주세요.');
       const org = d.organizations.find((o) => o.id === key!.organizationId);
       if (!org || org.verificationStatus !== 'APPROVED') fail(403, '이용이 중지된 기관입니다. GreenStep 관리자에게 문의해 주세요.');
+      const needsIntro = !org!.intro.trim(); // 기관 소개가 없으면(첫 직원) 가입할 때 필수
+      if (needsIntro && !input.intro?.trim()) fail(400, '기관 소개를 입력해 주세요.');
+      if ((input.intro ?? '').length > 1000) fail(400, '기관 소개는 1,000자 이하로 입력해 주세요.');
       const phone = manager.phone.replace(/[^0-9-]/g, '');
       if (phone.replace(/\D/g, '').length < 9) fail(400, '연락처를 확인해 주세요. (예: 010-1234-5678)');
       if (!manager.name.trim()) fail(400, '이름을 입력해 주세요.');
@@ -401,6 +412,7 @@ export const mockApi: Api = {
         joinedAt: now(), email, name: manager.name.trim(), phone, department: manager.department.trim(), position: manager.position.trim(), accountStatus: 'ACTIVE',
       };
       key!.usedAt ??= now();
+      if (needsIntro) org!.intro = input.intro!.trim();
       d.org_members.push(member);
       d.credentials.push({ subjectType: 'ORG', subjectId: member.id, email, passwordHash: await sha256(manager.password) });
       save();
@@ -476,33 +488,45 @@ export const mockApi: Api = {
       await wait();
       const d = await db();
       const kw = (q.q ?? '').trim().toLowerCase();
+      // 공개 목록 = 모집 중이고 마감일이 지나지 않은 공고만 (마감 공고는 목록에서 뺌 — 상세는 기록 창에서 열 수 있음)
       let rows = d.activities
-        .filter((a) => PUBLIC.includes(a.status))
+        .filter(isOpen)
         .filter((a) => !q.region || a.regionCode === REGION_CODE[q.region])
         .filter((a) => !q.category || a.category === q.category)
         .filter((a) => !q.source || a.sourceType === q.source)
-        .filter((a) => !q.status || (q.status === 'open' ? isOpen(a) : !isOpen(a)))
         .filter((a) => !q.bonus || a.weightStatus !== 'NONE')
         .filter((a) => q.closingWithinDays === undefined || (daysUntil(a.recruitEndDate) >= 0 && daysUntil(a.recruitEndDate) <= q.closingWithinDays))
         .filter((a) => !kw || `${a.title} ${a.orgName} ${a.summary} ${a.regionName} ${a.tasks}`.replace(/\s+/g, ' ').toLowerCase().includes(kw));
-      const openFirst = (a: Activity, b: Activity) => Number(isOpen(b)) - Number(isOpen(a));
-      switch (q.sort ?? 'recommended') {
+      // 가까운 순인데 거주 지역이 없으면 추천순
+      const home = q.nearRegion && REGION_CODE[q.nearRegion as Region] ? q.nearRegion : '';
+      const sort = q.sort === 'nearest' && !home ? 'recommended' : (q.sort ?? 'recommended');
+      switch (sort) {
         case 'popular':
-          rows = rows.sort((a, b) => openFirst(a, b) || b.views - a.views);
+          rows = rows.sort((a, b) => b.views - a.views);
           break;
         case 'deadline':
-          rows = rows.filter(isOpen).sort((a, b) => a.recruitEndDate.localeCompare(b.recruitEndDate));
+          rows = rows.sort((a, b) => a.recruitEndDate.localeCompare(b.recruitEndDate));
           break;
         case 'value':
-          rows = rows.sort((a, b) => openFirst(a, b) || expected(b) - expected(a));
+          rows = rows.sort((a, b) => expected(b) - expected(a));
           break;
         case 'latest':
           rows = rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
           break;
+        case 'nearest': {
+          // 가까운 순: 같은 시·군·구 → 같은 시·도 → 시·도 중심 거리, 같으면 지역명 · 마감일 순
+          const key = (a: Activity) => nearRank(a.regionCode, a.regionName, home, q.nearCity ?? '');
+          rows = rows.sort((a, b) => {
+            const [ta, da] = key(a);
+            const [tb, db2] = key(b);
+            return ta - tb || da - db2 || a.regionName.localeCompare(b.regionName) || a.recruitEndDate.localeCompare(b.recruitEndDate);
+          });
+          break;
+        }
         default: {
-          // 추천: 모집 중 우선 → 관심도(조회수) + 가산 조건 활동 보너스
+          // 추천: 관심도(조회수) + 가산 조건 활동 보너스
           const score = (a: Activity) => a.views + (a.weightStatus !== 'NONE' ? 30 : 0);
-          rows = rows.sort((a, b) => openFirst(a, b) || score(b) - score(a));
+          rows = rows.sort((a, b) => score(b) - score(a));
         }
       }
       return paginate(rows, q.page, q.pageSize);
@@ -618,9 +642,16 @@ export const mockApi: Api = {
       // 예전 형식(items) 발급본은 새 이력서 양식으로 그릴 수 없음 → 미발급으로 취급
       return r && Array.isArray(r.doc.activities) ? r.doc : null;
     },
+    async quota() {
+      await wait(60);
+      const { d, user } = await requireYouth();
+      return { freeLeft: resumeFreeLeft(d, user.id), price: PRICES.resume };
+    },
     async issue(input) {
       await wait();
       const { d, user } = await requireYouth();
+      const free = resumeFreeLeft(d, user.id) > 0;
+      if (!free && !input.paymentMethod) fail(402, '무료 재발급 3번을 모두 사용했습니다. 결제(3,000원) 후 발급할 수 있습니다.');
       const records = d.participations.filter((p) => p.userId === user.id);
       if (!records.some((p) => p.status === 'APPROVED')) fail(400, '기관 승인을 받은 활동 기록이 없어 봉사 이력서를 발급할 수 없습니다.');
       // 확인번호 GSR-연도-순번(그해 발급 순서)-코드 (서버와 같은 형식)
@@ -629,13 +660,13 @@ export const mockApi: Api = {
       const doc: ResumeDoc = buildResumeDoc({
         confirmNo: `GSR-${year}-${String(Math.min(seq, 9999)).padStart(4, '0')}-${rand4()}`,
         issuedAt: now(),
-        user: { name: user.name, email: user.email, school: user.school, targetField: user.targetField },
+        user: { name: user.name, email: user.email, school: user.school },
         records,
         activities: d.activities,
         organizations: d.organizations,
         featured: input.featured,
       });
-      pay(d, user.id, null, 'RESUME', doc.confirmNo, input.paymentMethod); // 발급 1건 = 결제 1건 (목업 3,000원)
+      if (!free) pay(d, user.id, null, 'RESUME', doc.confirmNo, input.paymentMethod!); // 결제 발급 → 이후 재발급 3번 무료
       d.resumes.push({ userId: user.id, doc });
       save();
       return doc;
@@ -1013,6 +1044,14 @@ export const mockApi: Api = {
       const { d } = await requireAdmin();
       return (d.resumes.find((r) => r.doc.confirmNo === no.trim().toUpperCase()) ?? fail(404, '발급본을 찾을 수 없습니다.')).doc;
     },
+    async members() {
+      await wait();
+      const { d } = await requireAdmin();
+      return d.org_members
+        .filter((m) => m.accountStatus !== 'WITHDRAWN')
+        .sort((a, b) => b.joinedAt.localeCompare(a.joinedAt))
+        .map((member) => ({ member, orgName: d.organizations.find((o) => o.id === member.organizationId)?.name ?? '' }));
+    },
     async orgs() {
       await wait();
       const { d } = await requireAdmin();
@@ -1037,7 +1076,7 @@ export const mockApi: Api = {
       const { d } = await requireAdmin();
       const f = orgFields(input);
       if (d.organizations.some((o) => o.businessNo === f.businessNo)) fail(409, '이미 등록된 사업자등록번호입니다.');
-      const org: Organization = { id: nextId(d, 'o'), createdAt: now(), shortage: false, difficulty: false, vulnerable: false, ...f };
+      const org: Organization = { id: nextId(d, 'o'), createdAt: now(), shortage: false, difficulty: false, vulnerable: false, ...f, intro: '' }; // 기관 소개는 첫 직원이 가입할 때
       d.organizations.push(org);
       issueKey(d, org.id);
       save();
@@ -1050,6 +1089,10 @@ export const mockApi: Api = {
       const f = orgFields(input);
       if (d.organizations.some((o) => o.businessNo === f.businessNo && o.id !== orgId)) fail(409, '이미 등록된 사업자등록번호입니다.');
       Object.assign(org, f);
+      if (input.intro !== undefined) {
+        if (input.intro.length > 1000) fail(400, '기관 소개는 1,000자 이하로 입력해 주세요.');
+        org.intro = input.intro.trim();
+      }
       d.activities.filter((a) => a.organizationId === org.id).forEach((a) => (a.orgName = org.name));
       save();
       return orgDetail(d, org);
@@ -1173,7 +1216,7 @@ export const mockApi: Api = {
       if (!/^\S+@\S+\.\S+$/.test(email)) fail(400, '이메일 형식을 확인해 주세요.');
       if (emailUsedByOther(d, email, 'YOUTH', user.id)) fail(409, '이미 다른 회원이 쓰는 이메일입니다.');
       await updateCredential(d, 'YOUTH', user.id, email, input.newPassword);
-      Object.assign(user, { name: input.name.trim(), email, school: input.school.trim(), targetField: input.targetField, updatedAt: now() });
+      Object.assign(user, { name: input.name.trim(), email, school: input.school.trim(), residenceRegion: input.residenceRegion, residenceCity: input.residenceCity.trim(), updatedAt: now() });
       d.participations.filter((p) => p.userId === user.id).forEach((p) => (p.userName = user.name));
       save();
       return user;

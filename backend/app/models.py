@@ -265,7 +265,9 @@ class UserProfile(Base):
     __tablename__ = "user_profiles"
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.user_id"), primary_key=True)
     school: Mapped[str] = mapped_column(String(200), server_default="")
-    target_field: Mapped[str] = mapped_column(String(50), server_default="")
+    target_field: Mapped[str] = mapped_column(String(50), server_default="")  # 희망 분야 — 2026-12-02 화면·API 에서 뺌(컬럼만 남음)
+    residence_region: Mapped[str] = mapped_column(String(10), server_default="")  # 현재 거주 시·도 (0014)
+    residence_city: Mapped[str] = mapped_column(String(50), server_default="")  # 현재 거주 시·군·구
     marketing_consent: Mapped[bool] = mapped_column(Boolean, server_default="false")
     updated_at: Mapped[datetime] = _now()
 

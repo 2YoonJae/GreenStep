@@ -21,7 +21,8 @@ export const EP = {
     applications: '/me/applications', // GET → ApplicationView[]
     participations: '/me/participations', // GET / POST ParticipationInput
     external: '/me/participations/external', // POST multipart (activityTitle, orgName, place, category, date, startTime, endTime, certificates[] 최대 5장)
-    resume: '/me/resume', // GET 최근 발급본 / POST {featured, paymentMethod} 발급 (3,000원 목업 결제)
+    resume: '/me/resume', // GET 최근 발급본 / POST {featured, paymentMethod?} 발급 (결제 1번 = 발급 + 재발급 3번 무료)
+    resumeQuota: '/me/resume/quota', // GET 무료 재발급 남은 횟수
     saved: '/me/saved', // GET → Activity[] (관심 활동)
     savedItem: (id: string) => `/me/saved/${id}`, // PUT 저장 / DELETE 해제
     password: '/me/password', // POST {currentPassword, newPassword} (모든 회원)
@@ -62,7 +63,8 @@ export const EP = {
     orgs: '/admin/orgs', // GET / POST AdminOrgInput (기관 등록 + 키 발급)
     org: (id: string) => `/admin/orgs/${id}`, // GET / PATCH
     orgKey: (id: string) => `/admin/orgs/${id}/key`, // POST 키 재발급
-    member: (id: string) => `/admin/members/${id}`, // DELETE 직원 해제
+    members: '/admin/members', // GET → AdminMemberRow[] (전체 기관 직원)
+    member: (id: string) => `/admin/members/${id}`, // PATCH 수정 / DELETE 직원 해제
     orgSummary: (id: string) => `/admin/orgs/${id}/summary`, // GET ?year
     orgApplicants: (id: string) => `/admin/orgs/${id}/applicants`,
     applicantRecord: (id: string) => `/admin/applications/${id}/records`, // POST OrgRecordInput

@@ -10,9 +10,6 @@ export type ISODateTime = string; // 2026-08-15T09:00:00.000Z
 
 export type Role = 'YOUTH' | 'ORG' | 'ADMIN';
 
-/** 청년 프로필의 희망 분야 (user_profiles.target_field · 봉사 이력서에 표시) */
-export const TARGET_FIELDS = ['유치원·어린이집', '요양원', '병원', '복지관', '지역아동센터', 'ESG·CSR 기업'] as const;
-
 /** users.account_status — 활성 / 정지 / 탈퇴 */
 export type AccountStatus = 'ACTIVE' | 'SUSPENDED' | 'WITHDRAWN';
 
@@ -26,7 +23,8 @@ export interface User {
   updatedAt: ISODateTime;
   /* user_profiles (확장) */
   school: string;
-  targetField: string; // 희망 분야
+  residenceRegion: string; // 현재 거주 시·도 (REGIONS 중 하나, 빈 값 = 미입력)
+  residenceCity: string; // 현재 거주 시·군·구
   marketingConsent: boolean;
 }
 
@@ -124,6 +122,30 @@ export const REGION_CODE: Record<Region, string> = {
 export const REGIONS = Object.keys(REGION_CODE) as Region[];
 export const regionOfCode = (code: string): Region | undefined => REGIONS.find((r) => REGION_CODE[r] === code);
 
+/** 시·도 중심 좌표(위도, 경도) — 봉사활동 찾기 「가까운 순」 정렬용 근사값. 백엔드 app/domain.py REGION_CENTER 와 같은 값 */
+export const REGION_CENTER: Record<string, [number, number]> = {
+  '11': [37.57, 126.98], '26': [35.18, 129.08], '27': [35.87, 128.6], '28': [37.46, 126.71], '29': [35.16, 126.85],
+  '30': [36.35, 127.38], '31': [35.54, 129.31], '36': [36.48, 127.29], '41': [37.41, 127.25], '51': [37.82, 128.16],
+  '43': [36.8, 127.7], '44': [36.52, 126.8], '52': [35.72, 127.15], '46': [34.87, 126.99], '47': [36.49, 128.89],
+  '48': [35.46, 128.21], '50': [33.5, 126.53],
+};
+
+/** 가까운 순 정렬 키 — [0 같은 시·군·구 / 1 같은 시·도 / 2 다른 시·도, 시·도 중심 사이 거리 km]. 백엔드 domain.py near_rank 와 같은 규칙 */
+export function nearRank(regionCode: string, regionName: string, homeRegion: string, homeCity: string): [number, number] {
+  const home = REGION_CODE[homeRegion as Region];
+  if (!home || !regionCode) return [3, 0];
+  if (regionCode === home) {
+    const city = homeCity.replace(/\s+/g, '');
+    return [city && regionName.replace(/\s+/g, '').includes(city) ? 0 : 1, 0];
+  }
+  const [la1, lo1] = REGION_CENTER[home] ?? [0, 0];
+  const [la2, lo2] = REGION_CENTER[regionCode] ?? [0, 0];
+  const rad = Math.PI / 180;
+  const x = (lo2 - lo1) * rad * Math.cos(((la1 + la2) / 2) * rad);
+  const y = (la2 - la1) * rad;
+  return [2, 6371 * Math.hypot(x, y)];
+}
+
 /** 활동 분야. 분야마다 표준 단가가 정해짐 (lib/sroi.ts) */
 export type Category = 'education' | 'care' | 'environment' | 'health';
 
@@ -172,7 +194,6 @@ export interface Activity {
   /** 직무 난이도 판단 근거 */
   targetGroup: string; // 대상자
   tasks: string; // 수행 업무
-  individualSupport: boolean; // 1:1 개별 지원 여부
   difficultyReason: string | null;
   weight: number; // 실제 적용 가중치 (1.0 ~ 1.5)
   weightStatus: WeightStatus;
@@ -190,7 +211,6 @@ export interface ActivityDetailsInput {
   hoursPerSession: number;
   targetGroup: string;
   tasks: string;
-  individualSupport: boolean;
   weightFlags: WeightFlags;
   weightNote: string; // 가산 항목 신청 사유
 }
@@ -216,7 +236,8 @@ export interface ActivityInput {
   details: ActivityDetailsInput;
 }
 
-export type ActivitySort = 'recommended' | 'popular' | 'deadline' | 'value' | 'latest';
+/** nearest = 가까운 순 (청년 거주 지역 기준 — nearRegion · nearCity) */
+export type ActivitySort = 'recommended' | 'popular' | 'deadline' | 'value' | 'latest' | 'nearest';
 
 export interface ActivityQuery {
   q?: string;
@@ -224,9 +245,10 @@ export interface ActivityQuery {
   category?: Category | '';
   /** 공고 출처 (빈 값 = 전체) */
   source?: ActivitySource | '';
-  /** 모집 상태: open 모집 중 / closed 마감 / 빈 값 = 전체 (모집 중이 앞) */
-  status?: 'open' | 'closed' | '';
   sort?: ActivitySort;
+  /** 가까운 순 기준 — 청년 거주 시·도 / 시·군·구 */
+  nearRegion?: string;
+  nearCity?: string;
   /** 가산 조건: 가중치가 적용(또는 후보)된 활동만 */
   bonus?: boolean;
   /** 마감 N일 이내 */
@@ -403,7 +425,7 @@ export interface ResumeRecord {
 export interface ResumeDoc {
   confirmNo: string; // GSR-연도-순번-코드
   issuedAt: ISODateTime;
-  user: Pick<User, 'name' | 'email' | 'school' | 'targetField'>;
+  user: Pick<User, 'name' | 'email' | 'school'>;
   activities: ResumeActivity[];
   totalHours: number;
   totalValue: number;
@@ -598,6 +620,12 @@ export interface AdminYouthDetail {
   payments: AdminPayment[];
 }
 
+/** 관리자 「기관 직원 목록」 한 줄 — 직원 개인정보 + 소속 기관명 */
+export interface AdminMemberRow {
+  member: OrgMember;
+  orgName: string;
+}
+
 export interface AdminOrgRow {
   org: Organization;
   keyCode: string | null;
@@ -624,7 +652,8 @@ export interface AdminOrgInput {
   businessNo: string;
   address: string;
   contactEmail: string;
-  intro: string;
+  /** 기관 소개 — 등록 때는 비움(첫 직원이 가입할 때 입력), 수정 때만 */
+  intro?: string;
   verificationStatus: 'APPROVED' | 'REJECTED'; // REJECTED = 이용 중지
 }
 

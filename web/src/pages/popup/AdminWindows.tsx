@@ -74,7 +74,7 @@ function ActivityReview({ id, onBusy }: { id: string; onBusy: (b: boolean) => vo
         <div><dt>모집 기간</dt><dd>{dateDot(a.recruitStartDate)} ~ {dateDot(a.recruitEndDate)} · 정원 {a.capacity}명</dd></div>
         <div><dt>활동 기간</dt><dd>{period(a.activityStartDate, a.activityEndDate)} · 회당 {a.hoursPerSession}시간</dd></div>
         <div><dt>대상자</dt><dd>{a.targetGroup || '—'}</dd></div>
-        <div><dt>수행 업무</dt><dd>{a.tasks || '—'}{a.individualSupport ? ' · 1:1 개별 지원' : ''}</dd></div>
+        <div><dt>수행 업무</dt><dd>{a.tasks || '—'}</dd></div>
       </dl>
       {a.description && <p className="whitespace-pre-line rounded-lg bg-surface p-4 text-[14px] text-body">{a.description}</p>}
 

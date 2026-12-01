@@ -40,7 +40,7 @@ function guessRegion(address: string): { region: Region; regionName: string } {
  * 공고 등록 폼 — 입력 칸이 테이블 컬럼과 1:1 로 대응합니다.
  *   activities       : title · category · description · recruit_start_date · recruit_end_date · capacity
  *                      activity_start_date · activity_end_date · region_code · region_name · address · status
- *   activity_details : summary · hours_per_session · target_group · tasks · individual_support
+ *   activity_details : summary · hours_per_session · target_group · tasks
  *                      weight_difficulty · weight_shortage · weight_vulnerable · weight_note (가산 항목 '신청')
  * 서버가 정하는 값: activity_id · organization_id · source_type(GREENSTEP) · external_* · applicant_count ·
  *                   weight · weight_status · difficulty_reason · view_count · created_at · updated_at
@@ -65,7 +65,7 @@ function Body() {
     activityStartDate: addDays(today(), 14), activityEndDate: addDays(today(), 28),
     regionCode: REGION_CODE[start.region], regionName: start.regionName, address: org.address,
     status: 'RECRUITING',
-    details: { summary: '', hoursPerSession: 3, targetGroup: '', tasks: '', individualSupport: false, weightFlags: { difficulty: false, shortage: false, vulnerable: false }, weightNote: '' },
+    details: { summary: '', hoursPerSession: 3, targetGroup: '', tasks: '', weightFlags: { difficulty: false, shortage: false, vulnerable: false }, weightNote: '' },
   });
 
   useEffect(() => {
@@ -81,7 +81,7 @@ function Body() {
           status: a.status === 'DRAFT' ? 'DRAFT' : 'RECRUITING',
           details: {
             summary: a.summary, hoursPerSession: a.hoursPerSession, targetGroup: a.targetGroup, tasks: a.tasks,
-            individualSupport: a.individualSupport, weightFlags: { ...a.weightFlags }, weightNote: a.weightNote ?? '',
+            weightFlags: { ...a.weightFlags }, weightNote: a.weightNote ?? '',
           },
         });
         setLocked({ applicantCount: a.applicantCount, weight: a.weight, recruiting: a.status === 'RECRUITING', reviewReason: a.status === 'REJECTED' ? a.reviewReason : null });
@@ -223,7 +223,7 @@ function Body() {
         <section className="form-grid">
           <div className="wide">
             <h2 className="text-lg font-bold">공고 상세 · 사회적 가치 산정 정보</h2>
-            <p className="mt-1 text-[14px] text-muted">회당 시간으로 1회 사회적 가치를 계산합니다. 대상자 · 수행 업무 · 1:1 지원 여부는 직무 난이도 자동 분류(참고용)에 쓰입니다.</p>
+            <p className="mt-1 text-[14px] text-muted">회당 시간으로 1회 사회적 가치를 계산합니다. 대상자 · 수행 업무는 직무 난이도 자동 분류(참고용)에 쓰입니다.</p>
           </div>
           <div className="field wide">
             <label htmlFor="a-summary">한 줄 소개</label>
@@ -242,10 +242,6 @@ function Body() {
             <label htmlFor="a-tasks">수행 업무<span className="req">*</span></label>
             <input id="a-tasks" value={d.tasks} onChange={(e) => setD('tasks', e.target.value)} maxLength={200} placeholder="예) 1:1 학습지도, 정서 지원" />
           </div>
-          <label className="check wide">
-            <input type="checkbox" checked={d.individualSupport} onChange={(e) => setD('individualSupport', e.target.checked)} />
-            봉사자 한 명이 대상자 한 명을 개별(1:1)로 지원하는 활동입니다.
-          </label>
         </section>
 
         <section className="form-grid">
@@ -305,7 +301,6 @@ function Body() {
             <ul className="mt-2 text-[13px] text-muted">
               <li>{judge.checks.target ? '✓' : '·'} 지원이 필요한 대상</li>
               <li>{judge.checks.direct ? '✓' : '·'} 직접 지원 업무</li>
-              <li>{judge.checks.individual ? '✓' : '·'} 1:1 개별 지원</li>
             </ul>
           </div>
 

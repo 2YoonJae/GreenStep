@@ -10,6 +10,7 @@ import { useSaved } from '../lib/saved';
 import { useAuth } from '../lib/auth';
 import { CATEGORY_META, CATEGORIES } from '../lib/sroi';
 import { REGIONS } from '../data/types';
+import { residenceText } from '../components/ResidenceFields';
 
 const SORTS: [ActivitySort, string][] = [
   ['recommended', '추천순'],
@@ -17,6 +18,7 @@ const SORTS: [ActivitySort, string][] = [
   ['deadline', '마감 임박순'],
   ['value', '예상 가치 높은 순'],
   ['latest', '최신 등록순'],
+  ['nearest', '가까운 순'],
 ];
 const PAGE_SIZE = 9;
 
@@ -32,10 +34,13 @@ export default function Activities() {
   const sort = (params.get('sort') ?? 'recommended') as ActivitySort;
   const bonus = params.get('bonus') === '1';
   const closing = params.get('closing') ? Number(params.get('closing')) : undefined;
-  const status = (params.get('status') ?? '') as 'open' | 'closed' | '';
   const savedOnly = params.get('saved') === '1';
   const page = Number(params.get('page') ?? 1);
 
+  // 가까운 순 기준 = 로그인한 청년의 현재 거주 지역
+  const home = session?.role === 'YOUTH' ? session.user : undefined;
+  const nearRegion = home?.residenceRegion ?? '';
+  const nearCity = home?.residenceCity ?? '';
   const [keyword, setKeyword] = useState(q);
   useEffect(() => {
     setKeyword(q);
@@ -43,13 +48,13 @@ export default function Activities() {
 
   const list = useAsync(
     async () => {
-      if (!savedOnly) return api.activities.list({ q, region, category, source, status, sort, bonus, closingWithinDays: closing, page, pageSize: PAGE_SIZE });
+      if (!savedOnly) return api.activities.list({ q, region, category, source, sort, nearRegion, nearCity, bonus, closingWithinDays: closing, page, pageSize: PAGE_SIZE });
       // 관심 활동: 청년 계정에 저장한 공고 (저장한 순서)
       if (session?.role !== 'YOUTH') return { items: [], total: 0, page: 1, pageSize: PAGE_SIZE };
       const rows = await api.saved.list();
       return { items: rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: rows.length, page, pageSize: PAGE_SIZE };
     },
-    [q, region, category, source, status, sort, bonus, closing, page, savedOnly, session?.role],
+    [q, region, category, source, sort, nearRegion, nearCity, bonus, closing, page, savedOnly, session?.role],
   );
 
   const set = (patch: Record<string, string | null>) => {
@@ -69,9 +74,7 @@ export default function Activities() {
     ? '관심 활동'
     : closing
       ? '마감 임박 활동'
-      : status === 'closed'
-        ? '마감된 활동'
-        : sort === 'popular'
+      : sort === 'popular'
           ? '인기 활동'
           : category
             ? `${CATEGORY_META[category].label} 활동`
@@ -121,21 +124,29 @@ export default function Activities() {
             검색
           </button>
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-6">
-          <label className="check">
-            <input type="checkbox" checked={bonus} onChange={(e) => set({ bonus: e.target.checked ? '1' : null })} />
-            가산 조건 활동만 (직무 난이도 가중치 적용·후보)
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={closing !== undefined} onChange={(e) => set({ closing: e.target.checked ? '7' : null })} />
-            7일 안에 마감
-          </label>
-          {(q || region || category || source || status || bonus || closing !== undefined || sort !== 'recommended') && (
+        {(q || region || category || source || bonus || closing !== undefined || sort !== 'recommended') && (
+          <div className="mt-4 flex flex-wrap items-center gap-6">
             <button type="button" className="text-button text-sm text-hover" onClick={() => setParams(new URLSearchParams())}>
               조건 초기화
             </button>
-          )}
-        </div>
+          </div>
+        )}
+        {sort === 'nearest' && (
+          <p className="mt-4 flex items-center gap-2 text-[14px] text-muted">
+            <Icon name="info" small />
+            {!session || session.role !== 'YOUTH' ? (
+              <span>가까운 순은 청년 회원의 현재 거주 지역을 기준으로 정렬합니다. 로그인하지 않으면 추천순으로 보입니다.</span>
+            ) : nearRegion ? (
+              <span>
+                현재 거주 지역 <strong className="text-ink">{residenceText(home!)}</strong> 기준 — 같은 시·군·구, 같은 시·도, 가까운 시·도 순입니다.
+              </span>
+            ) : (
+              <span>
+                거주 지역이 없어 추천순으로 보입니다. <a className="text-hover underline" href="/me">마이페이지</a>의 회원정보 수정에서 거주 지역을 입력해 주세요.
+              </span>
+            )}
+          </p>
+        )}
       </form>
       )}
 
@@ -154,29 +165,12 @@ export default function Activities() {
             </button>
           ))}
         </div>
-        <div className="filters" role="group" aria-label="모집 상태">
-          {(
-            [
-              ['', '전체'],
-              ['open', '모집 중'],
-              ['closed', '마감'],
-            ] as ['' | 'open' | 'closed', string][]
-          ).map(([v, l]) => (
-            <button key={l} type="button" className="filter" aria-pressed={status === v} onClick={() => set({ status: v || null })}>
-              {l}
-            </button>
-          ))}
-          <button type="button" className="filter" aria-pressed={false} onClick={() => setParams(new URLSearchParams({ saved: '1' }))}>
-            <Icon name="bookmark" small />
-            관심 활동
-          </button>
-        </div>
       </div>
       )}
       <p className="mb-4 text-[15px] text-muted">
         {list.data && (
           <>
-            <strong className="text-ink">{list.data.total}개</strong>의 {savedOnly ? '관심 활동' : status === 'open' ? '모집 중 활동' : status === 'closed' ? '마감된 활동' : '활동 (모집 중 활동이 먼저 보입니다)'}
+            <strong className="text-ink">{list.data.total}개</strong>의 {savedOnly ? '관심 활동' : '모집 중 활동'}
           </>
         )}
         {savedOnly && (
@@ -232,10 +226,6 @@ export default function Activities() {
           ))}
         </nav>
       )}
-      <p className="activity-note">
-        <Icon name="info" small />
-        예상 가치는 활동 1회 기준 추정값입니다. 실제 반영은 기록 시점 단가·가중치로 고정되고, 기관 승인 후 이루어집니다. 마감된 활동도 내용을 볼 수 있지만 신청은 할 수 없습니다.
-      </p>
       <p className="activity-note">
         <Icon name="info" small />
         1365 공고 출처: 행정안전부 1365 자원봉사포털 (공공데이터포털 「행정안전부_봉사참여정보서비스」). 2시간마다 갱신되며, 신청은 1365 원문에서 합니다.

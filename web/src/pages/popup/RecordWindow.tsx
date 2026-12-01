@@ -65,7 +65,7 @@ function ActivityPosting({ id }: { id: string }) {
         {!ext && (
           <>
             <div><dt>대상자</dt><dd>{a.targetGroup || '—'}</dd></div>
-            <div><dt>수행 업무</dt><dd>{a.tasks || '—'}{a.individualSupport ? ' · 1:1 개별 지원' : ''}</dd></div>
+            <div><dt>수행 업무</dt><dd>{a.tasks || '—'}</dd></div>
             <div><dt>기관 가중치</dt><dd>{a.weight.toFixed(1)}{a.weightStatus === 'CONFIRMED' ? ` · ${weightFlagText(a.weightFlags)}` : ''}</dd></div>
           </>
         )}

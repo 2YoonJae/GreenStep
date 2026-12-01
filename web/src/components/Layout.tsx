@@ -211,7 +211,7 @@ function Header({ portal, role }: { portal: Portal; role: Portal | null }) {
     if (key === 'orgReports') return pathname.startsWith('/org/reports');
     if (key === 'adminHome') return pathname === '/admin';
     if (key === 'adminYouth') return pathname.startsWith('/admin/youth');
-    if (key === 'adminOrgs') return pathname.startsWith('/admin/orgs');
+    if (key === 'adminOrgs') return pathname.startsWith('/admin/orgs') || pathname.startsWith('/admin/members');
     if (key === 'adminReview') return pathname.startsWith('/admin/activities') || pathname.startsWith('/admin/records');
     if (key === 'adminSupport') return pathname.startsWith('/admin/support');
     if (key === 'support') return pathname.startsWith('/support') || pathname.startsWith('/verify');
@@ -312,7 +312,6 @@ function Footer() {
           </div>
         </div>
         <div className="footer-bottom">
-          <p>팀 아이스볼 · 청년 사회공헌 및 ESG 활동 플랫폼 기획 프로젝트</p>
           <p>© GreenStep. 함께하는 시간, 남겨지는 가치.</p>
         </div>
       </div>

@@ -106,8 +106,7 @@ def _apply(a: m.Activity, body: s.ActivityIn, status: str) -> None:
     d.hours_per_session = Decimal(str(i.hours_per_session))
     d.target_group = i.target_group.strip()
     d.tasks = i.tasks.strip()
-    d.individual_support = i.individual_support
-    d.difficulty_reason = judge_difficulty(d.target_group, d.tasks, d.individual_support).reason  # 자동 분류 (참고용)
+    d.difficulty_reason = judge_difficulty(d.target_group, d.tasks).reason  # 자동 분류 (참고용)
     if approved:
         return  # 관리자가 확정한 가중치 유지
     f = i.weight_flags

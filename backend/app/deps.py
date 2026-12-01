@@ -19,7 +19,8 @@ def user_out(u: m.User) -> s.UserOut:
     return s.UserOut(
         id=str(u.user_id), email=u.email, name=u.name, account_status=u.account_status,
         created_at=u.created_at, updated_at=u.updated_at,
-        school=p.school if p else "", target_field=p.target_field if p else "", marketing_consent=p.marketing_consent if p else False,
+        school=p.school if p else "", residence_region=p.residence_region if p else "", residence_city=p.residence_city if p else "",
+        marketing_consent=p.marketing_consent if p else False,
     )
 
 
@@ -53,7 +54,7 @@ def activity_out(a: m.Activity, cls: type[s.ActivityOut] = s.ActivityOut, **extr
         capacity=a.capacity or 0, applicant_count=a.applicant_count, status=a.status, created_at=a.created_at, updated_at=a.updated_at,
         org_name=a.organization.name if a.organization else (a.external_org_name or ""),
         summary=d.summary if d else "", hours_per_session=float(d.hours_per_session) if d else 0,
-        target_group=d.target_group if d else "", tasks=d.tasks if d else "", individual_support=d.individual_support if d else False,
+        target_group=d.target_group if d else "", tasks=d.tasks if d else "",
         difficulty_reason=d.difficulty_reason if d else None,
         weight=float(d.weight) if d else 1.0, weight_status=d.weight_status if d else "NONE",
         weight_flags=s.WeightFlags(

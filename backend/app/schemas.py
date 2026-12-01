@@ -32,7 +32,8 @@ class UserOut(Camel):
     updated_at: datetime
     # user_profiles
     school: str
-    target_field: str
+    residence_region: str  # 현재 거주 시·도
+    residence_city: str  # 현재 거주 시·군·구
     marketing_consent: bool
 
 
@@ -123,7 +124,6 @@ class ActivityOut(Camel):
     hours_per_session: float
     target_group: str
     tasks: str
-    individual_support: bool
     difficulty_reason: str | None
     weight: float
     weight_status: str
@@ -218,7 +218,6 @@ class ResumeUserOut(Camel):
     name: str
     email: str
     school: str
-    target_field: str
 
 
 class ResumeActivityOut(Camel):
@@ -297,7 +296,15 @@ class ResumeIssueIn(Camel):
     """봉사 이력서 발급 요청. featured = 대표 활동 키(공고 id, 공고 없는 기록은 "활동명|기관명")"""
 
     featured: list[str] = Field(default_factory=list, max_length=20)
-    payment_method: PayMethod  # 발급할 때마다 3,000원 목업 결제
+    # 결제 1번(3,000원) = 발급 + 재발급 3번 무료. 무료 재발급이 남아 있으면 비워 둠, 없으면 필수
+    payment_method: PayMethod | None = None
+
+
+class ResumeQuotaOut(Camel):
+    """봉사 이력서 무료 재발급 남은 횟수 (0이면 다음 발급은 결제)"""
+
+    free_left: int
+    price: int
 
 
 ReportDesign = Literal["A", "B", "C"]
@@ -454,6 +461,8 @@ class VerifyResultOut(Camel):
 # ───────── 입력 ─────────
 
 EMAIL = r"^\S+@\S+\.\S+$"
+# 현재 거주 시·도 (app/domain.py REGION_CODE 의 키, 빈 값 허용)
+RESIDENCE_REGION = r"^(|서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)$"
 
 
 class LoginIn(Camel):
@@ -465,7 +474,8 @@ class UserProfileIn(Camel):
     """user_profiles"""
 
     school: str = Field("", max_length=200)
-    target_field: str = Field("", max_length=50)
+    residence_region: str = Field("", pattern=RESIDENCE_REGION)
+    residence_city: str = Field("", max_length=50)
     marketing_consent: bool = False
 
 
@@ -502,6 +512,7 @@ class OrgKeyCheckIn(Camel):
 
 class OrgKeyCheckOut(Camel):
     org_name: str
+    needs_intro: bool  # 기관 소개가 아직 없음 → 가입 화면에서 입력(필수, 첫 직원)
 
 
 class OrgSignupIn(Camel):
@@ -509,6 +520,7 @@ class OrgSignupIn(Camel):
 
     org_key: str = Field(min_length=1, max_length=20)
     manager: ManagerIn
+    intro: str = Field("", max_length=1000)  # 기관 소개 — 기관에 소개가 없을 때(첫 직원)만 필수·저장
 
 
 class MeUpdateIn(Camel):
@@ -529,7 +541,6 @@ class ActivityDetailsIn(Camel):
     hours_per_session: float = Field(ge=0.5, le=12)
     target_group: str = Field(min_length=1, max_length=100)
     tasks: str = Field(min_length=1, max_length=200)
-    individual_support: bool = False
     weight_flags: WeightFlagsIn = WeightFlagsIn()
     weight_note: str = Field("", max_length=500)  # 가산 항목 신청 사유
 
@@ -662,6 +673,13 @@ class AdminOrgRowOut(Camel):
     report_count: int
 
 
+class AdminMemberRowOut(Camel):
+    """관리자 「기관 직원 목록」 한 줄 — 직원 개인정보 + 소속 기관명"""
+
+    member: OrgMemberOut
+    org_name: str
+
+
 class AdminOrgDetailOut(Camel):
     org: OrganizationOut
     key_code: str | None
@@ -673,14 +691,14 @@ class AdminOrgDetailOut(Camel):
 
 
 class AdminOrgIn(Camel):
-    """관리자가 등록·수정하는 기관 정보 (organizations + organization_profiles.intro)"""
+    """관리자가 등록·수정하는 기관 정보 (organizations + 수정 때 organization_profiles.intro)"""
 
     name: str = Field(min_length=1, max_length=200)
     organization_type: OrgType
     business_no: str = Field(max_length=12)
     address: str = Field(min_length=1, max_length=255)
     contact_email: str = Field(pattern=EMAIL, max_length=255)
-    intro: str = Field("", max_length=1000)
+    intro: str | None = Field(None, max_length=1000)  # 등록 때는 받지 않음(첫 직원이 가입할 때 입력), 수정 때만
     verification_status: Literal["APPROVED", "REJECTED"] = "APPROVED"  # REJECTED = 이용 중지
 
 
@@ -745,7 +763,8 @@ class AdminYouthIn(Camel):
     name: str = Field(min_length=1, max_length=100)
     email: str = Field(pattern=EMAIL, max_length=255)
     school: str = Field("", max_length=200)
-    target_field: str = Field("", max_length=50)
+    residence_region: str = Field("", pattern=RESIDENCE_REGION)
+    residence_city: str = Field("", max_length=50)
     new_password: str = Field("", max_length=128)
 
 

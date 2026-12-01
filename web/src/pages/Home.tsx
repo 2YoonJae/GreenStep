@@ -269,7 +269,7 @@ export default function Home() {
             </strong>
           </div>
         </div>
-        <p className="impact-note">기관이 승인(APPROVED)한 기록만 집계합니다. {api.mode === 'mock' ? '현재 수치는 데모 데이터 기준입니다.' : ''}</p>
+        <p className="impact-note">기관이 승인한 기록만 집계합니다. {api.mode === 'mock' ? '현재 수치는 데모 데이터 기준입니다.' : ''}</p>
       </section>
 
       <section className="support-strip" id="support" aria-label="공지사항과 고객지원">

@@ -2,7 +2,8 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../../api';
 import type { AdminMemberInput, AdminYouthInput, FaqInput, NoticeInput } from '../../api/types';
-import { TARGET_FIELDS, type Faq, type Role } from '../../data/types';
+import type { Faq, Role } from '../../data/types';
+import { ResidenceFields } from '../../components/ResidenceFields';
 import { PopupShell } from '../../components/PopupShell';
 import { ErrorBox, Loading } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
@@ -71,12 +72,19 @@ function Actions({ form, busy, label = '저장', danger }: { form: string; busy:
 function ProfileBody() {
   const { session } = useAuth();
   const user = session!.user!;
-  const [form, setForm] = useState({ name: user.name, school: user.school, targetField: user.targetField });
+  const [form, setForm] = useState({ name: user.name, school: user.school, residenceRegion: user.residenceRegion ?? '', residenceCity: user.residenceCity ?? '' });
   const { busy, run } = useSave('profile', '/me');
   const submit = (e: FormEvent) => {
     e.preventDefault();
     // users.name + user_profiles
-    run(() => api.me.update({ name: form.name, profile: { school: form.school, targetField: form.targetField, marketingConsent: user.marketingConsent } }), '프로필을 저장했습니다.');
+    run(
+      () =>
+        api.me.update({
+          name: form.name,
+          profile: { school: form.school, residenceRegion: form.residenceRegion, residenceCity: form.residenceCity, marketingConsent: user.marketingConsent },
+        }),
+      '회원 정보를 저장했습니다.',
+    );
   };
   return (
     <form id="profile-form" className="flex flex-col gap-4" onSubmit={submit}>
@@ -88,14 +96,7 @@ function ProfileBody() {
         <label htmlFor="p-school">학교 · 전공</label>
         <input id="p-school" value={form.school} onChange={(e) => setForm({ ...form, school: e.target.value })} />
       </div>
-      <div className="field">
-        <label htmlFor="p-target">희망 분야</label>
-        <select id="p-target" value={form.targetField} onChange={(e) => setForm({ ...form, targetField: e.target.value })}>
-          {TARGET_FIELDS.map((d) => (
-            <option key={d}>{d}</option>
-          ))}
-        </select>
-      </div>
+      <ResidenceFields idPrefix="p-home" region={form.residenceRegion} city={form.residenceCity} onChange={(p) => setForm({ ...form, ...p })} />
       <button type="submit" hidden disabled={busy} />
     </form>
   );
@@ -169,7 +170,7 @@ function YouthEditBody({ id }: { id: string }) {
   if (detail.loading) return <Loading />;
   if (detail.error || !detail.data) return <ErrorBox message={detail.error ?? '회원을 찾을 수 없습니다.'} onRetry={detail.reload} />;
   const u = detail.data.user;
-  const v = f ?? { name: u.name, email: u.email, school: u.school, targetField: u.targetField, newPassword: '' };
+  const v = f ?? { name: u.name, email: u.email, school: u.school, residenceRegion: u.residenceRegion ?? '', residenceCity: u.residenceCity ?? '', newPassword: '' };
   const set = (patch: Partial<AdminYouthInput>) => setF({ ...v, ...patch });
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -189,15 +190,7 @@ function YouthEditBody({ id }: { id: string }) {
         <label htmlFor="ay-school">학교 · 전공</label>
         <input id="ay-school" maxLength={200} value={v.school} onChange={(e) => set({ school: e.target.value })} />
       </div>
-      <div className="field">
-        <label htmlFor="ay-target">희망 분야</label>
-        <select id="ay-target" value={v.targetField} onChange={(e) => set({ targetField: e.target.value })}>
-          <option value="">선택 안 함</option>
-          {TARGET_FIELDS.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </div>
+      <ResidenceFields idPrefix="ay-home" region={v.residenceRegion} city={v.residenceCity} onChange={(p) => set(p)} />
       <div className="field">
         <label htmlFor="ay-pw">새 비밀번호 (바꿀 때만)</label>
         <input id="ay-pw" type="password" autoComplete="new-password" value={v.newPassword ?? ''} onChange={(e) => set({ newPassword: e.target.value })} />

@@ -15,7 +15,7 @@
 - 기관 승인(APPROVED) 기록만 반영. 단가·가중치는 social_value_calculations 의 제출 시점 스냅샷
 - 발급하면 그 시점의 내용을 resume_documents.snapshot 에 고정하고 확인번호(GSR-연도-순번-코드)를 부여
 - 다시 발급하면 새 확인번호의 새 발급본이 생김 (이전 발급본도 /verify 로 계속 조회 가능)
-- 발급할 때마다 3,000원 목업 결제 (payments, 실결제 없음)
+- 결제 1번(3,000원 목업 결제, payments) = 발급 + 재발급 3번 무료. 무료 재발급을 다 쓰면 다음 발급은 다시 결제
 """
 import secrets
 import uuid
@@ -33,7 +33,7 @@ from app import schemas as s
 from app.config import settings
 from app.db import get_db
 from app.deps import activity_out, parse_uuid, require_youth
-from app.domain import CATEGORY_RATE, RESUME_PRICE
+from app.domain import CATEGORY_RATE, RESUME_FREE_REISSUES, RESUME_PRICE
 from app.records import (
     KST,
     current_rule as _current_rule,
@@ -389,7 +389,7 @@ def _build_resume(
         issued_at=issued_at,
         user=s.ResumeUserOut(
             name=user.name, email=user.email,
-            school=profile.school if profile else "", target_field=profile.target_field if profile else "",
+            school=profile.school if profile else "",
         ),
         activities=cards,
         total_hours=total_hours,
@@ -419,6 +419,23 @@ def _new_confirm_no(db: Session, year: int) -> str:
     return f"GSR-{year}-{seq:04d}-{code}"
 
 
+def _resume_free_left(db: Session, user_id: uuid.UUID) -> int:
+    """무료 재발급 남은 횟수 — 발급본을 순서대로 보며 결제한 발급본이면 3으로 채우고, 무료 발급본이면 1 뺌"""
+    docs = db.scalars(
+        select(m.ResumeDocument.resume_id).where(m.ResumeDocument.user_id == user_id).order_by(m.ResumeDocument.issued_at)
+    ).all()
+    paid = set(db.scalars(select(m.Payment.target_id).where(m.Payment.user_id == user_id, m.Payment.kind == "RESUME")).all())
+    left = 0
+    for rid in docs:
+        left = RESUME_FREE_REISSUES if rid in paid else max(0, left - 1)
+    return left
+
+
+@router.get("/me/resume/quota", response_model=s.ResumeQuotaOut)
+def resume_quota(user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
+    return s.ResumeQuotaOut(free_left=_resume_free_left(db, user.user_id), price=RESUME_PRICE)
+
+
 @router.get("/me/resume", response_model=s.ResumeDocOut | None)
 def latest_resume(user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
     r = db.scalar(
@@ -429,6 +446,11 @@ def latest_resume(user: m.User = Depends(require_youth), db: Session = Depends(g
 
 @router.post("/me/resume", response_model=s.ResumeDocOut)
 def issue_resume(body: s.ResumeIssueIn, user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
+    # 같은 사람이 동시에 발급해 무료 횟수를 넘겨 쓰지 않도록 사용자 행 잠금
+    db.execute(select(m.User.user_id).where(m.User.user_id == user.user_id).with_for_update())
+    free = _resume_free_left(db, user.user_id) > 0
+    if not free and body.payment_method is None:
+        raise HTTPException(402, "무료 재발급 3번을 모두 사용했습니다. 결제(3,000원) 후 발급할 수 있습니다.")
     issued_at = datetime.now(KST)
     for _ in range(5):  # 확인번호가 겹치면(드묾) 새 코드로 다시 시도
         confirm_no = _new_confirm_no(db, issued_at.year)
@@ -440,9 +462,9 @@ def issue_resume(body: s.ResumeIssueIn, user: m.User = Depends(require_youth), d
         db.add(r)
         try:
             db.flush()
-            # 발급 1건 = 결제 1건 (목업 결제 3,000원)
-            db.add(m.Payment(user_id=user.user_id, kind="RESUME", target_id=r.resume_id, amount_krw=RESUME_PRICE,
-                             method=body.payment_method, paid_at=issued_at))
+            if not free:  # 결제 발급 (목업 결제 3,000원) → 이후 재발급 3번 무료
+                db.add(m.Payment(user_id=user.user_id, kind="RESUME", target_id=r.resume_id, amount_krw=RESUME_PRICE,
+                                 method=body.payment_method, paid_at=issued_at))
             db.commit()
             return doc
         except IntegrityError:

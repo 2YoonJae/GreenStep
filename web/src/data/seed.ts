@@ -30,19 +30,19 @@ export const DEMO_PASSWORD = 'demo1234';
 export const ADMIN_PASSWORD = 'admin1!';
 export const seedAdmins: AdminAccount[] = [{ id: 'admin1', loginId: 'admin', name: 'GreenStep 관리자' }];
 
-const user = (id: string, email: string, name: string, school: string, targetField: string): User => ({
-  id, email, name, accountStatus: 'ACTIVE', createdAt: T0, updatedAt: T0, school, targetField, marketingConsent: false,
+const user = (id: string, email: string, name: string, school: string, residenceRegion: string, residenceCity: string): User => ({
+  id, email, name, accountStatus: 'ACTIVE', createdAt: T0, updatedAt: T0, school, residenceRegion, residenceCity, marketingConsent: false,
 });
 
 export const seedUsers: User[] = [
-  user('u1', 'youth@demo.kr', '김지원', '한국대학교 사회복지학과', '복지관'),
-  user('u2', 'u2@demo.kr', '이서준', '서울대학교', '병원'),
-  user('u3', 'u3@demo.kr', '박하은', '경기대학교', '유치원·어린이집'),
-  user('u4', 'u4@demo.kr', '최도윤', '인하대학교', 'ESG·CSR 기업'),
-  user('u5', 'u5@demo.kr', '정민서', '가천대학교', '요양원'),
-  user('u6', 'u6@demo.kr', '강예린', '아주대학교', '지역아동센터'),
-  user('u7', 'u7@demo.kr', '윤시우', '한양대학교', '복지관'),
-  user('u8', 'u8@demo.kr', '임채원', '부산대학교', '병원'),
+  user('u1', 'youth@demo.kr', '김지원', '한국대학교 사회복지학과', '경기', '성남시'),
+  user('u2', 'u2@demo.kr', '이서준', '서울대학교', '서울', '관악구'),
+  user('u3', 'u3@demo.kr', '박하은', '경기대학교', '경기', '수원시'),
+  user('u4', 'u4@demo.kr', '최도윤', '인하대학교', '인천', '미추홀구'),
+  user('u5', 'u5@demo.kr', '정민서', '가천대학교', '경기', '성남시'),
+  user('u6', 'u6@demo.kr', '강예린', '아주대학교', '경기', '수원시'),
+  user('u7', 'u7@demo.kr', '윤시우', '한양대학교', '서울', '성동구'),
+  user('u8', 'u8@demo.kr', '임채원', '부산대학교', '부산', '금정구'),
 ];
 
 const org = (o: Omit<Organization, 'verificationStatus' | 'shortage' | 'difficulty' | 'vulnerable' | 'createdAt' | 'contactEmail'> & Partial<Organization>): Organization => ({
@@ -122,7 +122,7 @@ const act = ({ orgId, region, district, startDate, endDate, deadline, appliedCou
   summary: '',
   targetGroup: '',
   tasks: '',
-  individualSupport: false,
+ 
   difficultyReason: null,
   weight: 1,
   weightStatus: 'NONE',
@@ -141,7 +141,7 @@ export const seedActivities: Activity[] = [
     startDate: '2026-12-05', endDate: '2026-12-26', deadline: '2026-12-04', hoursPerSession: 3, capacity: 12, appliedCount: 9, views: 412,
     summary: '초등학생과 1:1로 짝을 지어 주말 학습을 돕습니다.',
     description: '매주 토요일 오전, 지역 초등학생 한 명과 짝을 이뤄 국어·수학 숙제와 독서를 함께합니다.\n첫 회차에 30분 오리엔테이션이 있습니다.',
-    targetGroup: '지역 초등학생(아동)', tasks: '1:1 학습지도, 독서 멘토링', individualSupport: true,
+    targetGroup: '지역 초등학생(아동)', tasks: '1:1 학습지도, 독서 멘토링',
     difficultyReason: '도움이 필요한 대상을 1:1로 직접 지원하는 활동으로 분류되었습니다.', ...confirmed,
   }),
   act({
@@ -149,7 +149,7 @@ export const seedActivities: Activity[] = [
     startDate: '2026-12-01', endDate: '2026-12-20', deadline: '2026-11-26', hoursPerSession: 3, capacity: 10, appliedCount: 8, views: 388,
     summary: '복지관 프로그램실에서 어르신들과 여가 활동을 함께합니다.',
     description: '어르신 여가 프로그램(만들기·노래교실)을 진행하는 동안 준비와 진행을 돕습니다.',
-    targetGroup: '지역 어르신', tasks: '여가 프로그램 진행 보조, 말벗', individualSupport: false,
+    targetGroup: '지역 어르신', tasks: '여가 프로그램 진행 보조, 말벗',
     difficultyReason: '개별(1:1) 지원 활동이 아닙니다.',
   }),
   act({
@@ -180,14 +180,14 @@ export const seedActivities: Activity[] = [
     id: 'a7', orgId: 'o1', orgName: '성남 이웃돌봄복지관', title: '방과후 아동 1:1 돌봄 교실', category: 'care', region: '경기', district: '성남시',
     startDate: '2026-12-02', endDate: '2027-01-27', deadline: '2026-12-12', hoursPerSession: 3, capacity: 8, appliedCount: 3, views: 233,
     summary: '맞벌이 가정 아동과 1:1로 숙제와 놀이를 함께합니다.', description: '평일 오후 3시~6시. 아동 한 명을 맡아 숙제 지도와 정서 지원을 합니다.',
-    targetGroup: '초등 저학년 아동', tasks: '1:1 돌봄, 숙제 지도, 정서 지원', individualSupport: true,
+    targetGroup: '초등 저학년 아동', tasks: '1:1 돌봄, 숙제 지도, 정서 지원',
     difficultyReason: '도움이 필요한 대상을 1:1로 직접 지원하는 활동으로 분류되었습니다.', ...confirmed,
   }),
   act({
     id: 'a8', orgId: 'o1', orgName: '성남 이웃돌봄복지관', title: '재활 프로그램 보조와 이동 동행', category: 'health', region: '경기', district: '성남시',
     startDate: '2026-12-08', endDate: '2026-12-29', deadline: '2026-12-15', hoursPerSession: 2, capacity: 6, appliedCount: 1, views: 88,
     summary: '거동이 불편한 어르신의 재활 운동과 이동을 돕습니다.', description: '물리치료사 지도 아래 어르신 한 분의 재활 운동과 이동을 보조합니다.',
-    targetGroup: '거동이 불편한 어르신(환자)', tasks: '재활 보조, 이동 보조', individualSupport: true,
+    targetGroup: '거동이 불편한 어르신(환자)', tasks: '재활 보조, 이동 보조',
     difficultyReason: '도움이 필요한 대상을 1:1로 직접 지원하는 활동으로 분류되었습니다.',
   }),
   // 관리자 승인 대기 공고 (가산 항목 신청)
@@ -196,7 +196,7 @@ export const seedActivities: Activity[] = [
     startDate: '2026-12-14', endDate: '2027-02-27', deadline: '2026-12-10', hoursPerSession: 2.5, capacity: 6, status: 'PENDING',
     summary: '홀몸 어르신 댁을 찾아 안부를 묻고 난방·건강 상태를 확인합니다.',
     description: '복지관 재가복지팀과 함께 2인 1조로 어르신 댁을 방문합니다. 방문 기록지를 작성합니다.',
-    targetGroup: '홀몸 어르신', tasks: '1:1 가정 방문, 말벗, 건강 체크', individualSupport: true,
+    targetGroup: '홀몸 어르신', tasks: '1:1 가정 방문, 말벗, 건강 체크',
     difficultyReason: '도움이 필요한 대상을 1:1로 직접 지원하는 활동으로 분류되었습니다.',
     weightStatus: 'CANDIDATE', weightFlags: { difficulty: true, shortage: true, vulnerable: false },
     weightNote: '겨울철 방문 봉사자가 매년 정원의 절반에 못 미쳐 모집 부족을 신청합니다. 1:1 가정 방문으로 직무 난이도도 신청합니다.',
@@ -223,12 +223,12 @@ export const seedActivities: Activity[] = [
   act({
     id: 'c1', orgId: 'o1', orgName: '성남 이웃돌봄복지관', title: '여름방학 아동 학습 돌봄', category: 'care', region: '경기', district: '성남시',
     startDate: '2026-07-20', endDate: '2026-08-21', deadline: '2026-07-10', hoursPerSession: 3, capacity: 10, appliedCount: 10, status: 'CLOSED', views: 310,
-    targetGroup: '초등학생 아동', tasks: '1:1 학습지도, 돌봄', individualSupport: true, ...confirmed,
+    targetGroup: '초등학생 아동', tasks: '1:1 학습지도, 돌봄', ...confirmed,
   }),
   act({
     id: 'c2', orgId: 'o1', orgName: '성남 이웃돌봄복지관', title: '어르신 스마트폰 교실', category: 'education', region: '경기', district: '성남시',
     startDate: '2026-03-04', endDate: '2026-06-24', deadline: '2026-02-25', hoursPerSession: 2, capacity: 8, appliedCount: 8, status: 'CLOSED', views: 205,
-    targetGroup: '어르신', tasks: '수업 보조', individualSupport: false,
+    targetGroup: '어르신', tasks: '수업 보조',
   }),
   act({
     id: 'c3', orgId: 'o1', orgName: '성남 이웃돌봄복지관', title: '가을 김장 나눔', category: 'environment', region: '경기', district: '성남시',
@@ -238,7 +238,7 @@ export const seedActivities: Activity[] = [
   act({
     id: 'c4', orgId: 'o2', orgName: '마포 청년배움센터', title: '1학기 학습 멘토링', category: 'education', region: '서울', district: '마포구',
     startDate: '2026-03-07', endDate: '2026-06-27', deadline: '2026-02-28', hoursPerSession: 3, capacity: 12, appliedCount: 12, status: 'CLOSED', views: 280,
-    targetGroup: '초등학생', tasks: '1:1 학습지도', individualSupport: true, ...confirmed,
+    targetGroup: '초등학생', tasks: '1:1 학습지도', ...confirmed,
   }),
 ];
 
@@ -317,7 +317,7 @@ export const seedApplications: Application[] = [
 
 export const seedNotices: Notice[] = [
   { id: 'n1', pinned: true, date: '2026-12-01', title: 'GreenStep 서비스 이용 안내', body: '청년의 봉사활동을 사회적 가치(원)로 환산해 봉사 이력서와 ESG 경영 보고서로 남기는 GreenStep에 오신 것을 환영합니다.\n· 사회적 가치는 활동 시간 × 표준 단가 × 기관 가중치로 계산한 추정값이며 금전 지급을 의미하지 않습니다.\n· 기관이 승인한 기록과 관리자가 확인한 1365 기록만 봉사 이력서에 반영됩니다.' },
-  { id: 'n2', pinned: false, date: '2026-12-01', title: '유료 서비스 가격 안내', body: '봉사 이력서 발급 1건 3,000원, ESG 경영 보고서 1건 10,000원입니다.\nESG 경영 보고서는 한 번 결제로 발행 후 3번까지 무료로 수정(새 버전)할 수 있고, 그 뒤 수정은 다시 결제합니다.' },
+  { id: 'n2', pinned: false, date: '2026-12-01', title: '유료 서비스 가격 안내', body: '봉사 이력서 1건 3,000원, ESG 경영 보고서 1건 10,000원입니다.\n봉사 이력서는 한 번 결제로 발급한 뒤 3번까지 무료로 재발급할 수 있고, ESG 경영 보고서는 한 번 결제로 발행한 뒤 3번까지 무료로 수정(새 버전)할 수 있습니다. 그 뒤에는 다시 결제합니다.' },
   { id: 'n3', pinned: false, date: '2026-11-28', title: '기관 가중치 신청 · 공고 승인 안내', body: '기관은 공고를 등록할 때 직무 난이도(+0.2) · 모집 부족(+0.2) · 취약 지역(+0.1) 가산 항목을 사유와 함께 신청합니다.\nGreenStep 관리자가 공고를 확인해 승인하면 공고가 게시되고 가중치가 확정됩니다(최대 1.5).' },
   { id: 'n4', pinned: false, date: '2026-11-25', title: '1365 활동확인서 제출 안내', body: '1365 자원봉사포털에서 한 봉사는 「봉사 이력서 → 활동 기록 제출」에서 활동확인서 사진(JPG·PNG, 5MB 이하)을 첨부해 제출합니다.\nGreenStep 관리자가 확인서를 확인한 뒤 봉사 종류·활동 장소·확인 기관을 기록하고 승인하면 봉사 이력서에 반영됩니다.' },
 ];
@@ -325,7 +325,7 @@ export const seedNotices: Notice[] = [
 export const seedFaqs: Faq[] = [
   { id: 'f1', sortOrder: 1, category: '사회적 가치', q: '사회적 가치는 어떻게 계산하나요?', a: '활동 시간 × 분야별 표준 단가 × 기관 가중치(1.0~1.5)로 계산합니다. 표준 단가는 2026년 최저임금 10,320원, 돌봄·보육은 아이돌보미 기본 시급 11,120원입니다.' },
   { id: 'f2', sortOrder: 2, category: '사회적 가치', q: '기준이 바뀌면 지난 기록의 가치도 바뀌나요?', a: '아니요. 단가와 가중치는 기록이 만들어진 시점의 값으로 고정됩니다.' },
-  { id: 'f3', sortOrder: 3, category: '청년', q: '봉사 이력서에는 어떤 기록이 들어가나요?', a: '주최 기관이 승인한 기록과 GreenStep 관리자가 확인한 1365 확인서 기록만 들어갑니다. 발급할 때마다 3,000원이 결제됩니다.' },
+  { id: 'f3', sortOrder: 3, category: '청년', q: '봉사 이력서에는 어떤 기록이 들어가나요?', a: '주최 기관이 승인한 기록과 GreenStep 관리자가 확인한 1365 확인서 기록만 들어갑니다. 3,000원을 한 번 결제하면 발급하고, 그 뒤 재발급 3번은 무료입니다. 무료 재발급을 다 쓰면 다시 결제합니다.' },
   { id: 'f4', sortOrder: 4, category: '청년', q: '1365에서 한 봉사도 등록할 수 있나요?', a: '「활동 기록 제출」에서 1365 활동확인서 사진(JPG·PNG, 5MB 이하)을 첨부하면 됩니다. 관리자가 확인한 뒤 승인하면 이력서에 반영됩니다.' },
   { id: 'f5', sortOrder: 5, category: '청년', q: '회원 탈퇴는 어떻게 하나요?', a: '마이페이지 아래쪽 「회원 탈퇴」에서 비밀번호를 확인하면 탈퇴됩니다. 개인정보는 바로 지워집니다.' },
   { id: 'f6', sortOrder: 6, category: '기관', q: '기관 회원가입은 어떻게 하나요?', a: '먼저 GreenStep에 기관 등록을 문의해 주세요. 관리자가 기관 정보를 등록하고 기관 코드 키를 발급하면, 직원은 그 키와 본인 정보로 가입합니다.' },

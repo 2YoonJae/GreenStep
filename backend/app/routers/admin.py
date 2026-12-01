@@ -7,7 +7,7 @@
 - 공고 심사: 기관이 게시 요청한 공고(PENDING) 승인 → RECRUITING (가산 항목 확정) / 반려(사유)
 - 1365 활동확인서 심사: 확인서 사진을 보고 청년 제출 정보(봉사 제목 · 활동 분야 · 수요처 · 활동일 · 시간)를 고치고
   활동 장소 · 확인 기관을 직접 적어 승인(이력서 반영) / 반려(사유)
-- 회원 계정 수정 · 삭제(탈퇴 처리 = 익명화) — 청년 · 기관 직원
+- 회원 개인정보 보기 · 수정 · 삭제(탈퇴 처리 = 익명화) — 청년 · 기관 직원(전체 직원 목록 GET /admin/members)
 - 고객지원: 공지사항 · 자주 묻는 질문 추가 · 수정 · 삭제
 """
 import secrets
@@ -174,14 +174,15 @@ def _set_password(user: m.User, new_password: str) -> None:
 
 @router.patch("/youth/{user_id}", response_model=s.UserOut)
 def youth_update(user_id: str, body: s.AdminYouthIn, _: m.User = Depends(require_admin), db: Session = Depends(get_db)):
-    """청년 회원 정보 수정 (이름 · 이메일 · 학교 · 희망 분야 · 비밀번호)"""
+    """청년 회원 정보 수정 (이름 · 이메일 · 학교 · 거주 지역 · 비밀번호)"""
     u = _youth(db, user_id)
     if u.account_status == "WITHDRAWN":
         raise HTTPException(400, "탈퇴한 회원은 수정할 수 없습니다.")
     u.email = _email_free(db, body.email, u.user_id)
     u.name = body.name.strip()
     u.profile.school = body.school.strip()
-    u.profile.target_field = body.target_field
+    u.profile.residence_region = body.residence_region
+    u.profile.residence_city = body.residence_city.strip()
     _set_password(u, body.new_password)
     db.commit()
     db.refresh(u)
@@ -289,7 +290,7 @@ def org_create(body: s.AdminOrgIn, _: m.User = Depends(require_admin), db: Sessi
         name=body.name.strip(), organization_type=body.organization_type, business_no=biz, address=body.address.strip(),
         contact_email=body.contact_email.strip().lower(), verification_status=body.verification_status,
     )
-    o.profile = m.OrganizationProfile(intro=body.intro.strip())
+    o.profile = m.OrganizationProfile(intro="")  # 기관 소개는 첫 직원이 가입할 때 입력
     db.add(o)
     try:
         db.flush()
@@ -317,9 +318,10 @@ def org_update(org_id: str, body: s.AdminOrgIn, _: m.User = Depends(require_admi
     o.name, o.organization_type, o.business_no = body.name.strip(), body.organization_type, biz
     o.address, o.contact_email = body.address.strip(), body.contact_email.strip().lower()
     o.verification_status = body.verification_status
-    if o.profile is None:
-        o.profile = m.OrganizationProfile(intro="")
-    o.profile.intro = body.intro.strip()
+    if body.intro is not None:
+        if o.profile is None:
+            o.profile = m.OrganizationProfile(intro="")
+        o.profile.intro = body.intro.strip()
     db.commit()
     db.refresh(o)
     return _org_detail(db, o)
@@ -333,6 +335,16 @@ def org_reissue_key(org_id: str, _: m.User = Depends(require_admin), db: Session
     db.commit()
     db.refresh(o)
     return _org_detail(db, o)
+
+
+@router.get("/members", response_model=list[s.AdminMemberRowOut])
+def member_list(_: m.User = Depends(require_admin), db: Session = Depends(get_db)):
+    """전체 기관 직원 목록 (개인정보 보기 · 수정 · 삭제용). 탈퇴·삭제된 계정은 뺌"""
+    rows = db.scalars(
+        select(m.OrgMember).join(m.User, m.User.user_id == m.OrgMember.user_id)
+        .where(m.User.account_status != "WITHDRAWN").order_by(m.OrgMember.joined_at.desc())
+    ).unique()
+    return [s.AdminMemberRowOut(member=member_out(mb), org_name=mb.organization.name if mb.organization else "") for mb in rows]
 
 
 @router.patch("/members/{member_id}", response_model=s.OrgMemberOut)

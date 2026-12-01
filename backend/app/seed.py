@@ -23,7 +23,7 @@ DEMO_ORG_KEYS = {"GS-DEMO-0001": "1298210001", "GS-DEMO-0002": "1058210002", "GS
 def _activity(org: m.Organization, **kw) -> m.Activity:
     details = kw.pop("details")
     a = m.Activity(organization=org, source_type="GREENSTEP", status="RECRUITING", applicant_count=0, **kw)
-    r = judge_difficulty(details["target_group"], details["tasks"], details["individual_support"])
+    r = judge_difficulty(details["target_group"], details["tasks"])
     a.details = m.ActivityDetail(**details, difficulty_reason=r.reason, weight_status="NONE")  # 게시된 데모 공고 — 가산 신청 없음
     return a
 
@@ -163,7 +163,7 @@ def _history_activity(db, spec: dict) -> m.Activity:
     if a is not None:
         return a
     det = spec["details"]
-    r = judge_difficulty(det["target_group"], det["tasks"], det["individual_support"])
+    r = judge_difficulty(det["target_group"], det["tasks"])
     confirmed = spec["weight"] > 1 and r.candidate
     a = m.Activity(
         organization_id=org.organization_id, source_type="GREENSTEP", status="CLOSED", applicant_count=1,
@@ -249,6 +249,14 @@ def _seed_demo_records(db) -> None:
     print(f"[seed] 김지원 데모 봉사 기록 {count}건을 적재했습니다.")
 
 
+def _seed_demo_residence(db) -> None:
+    """김지원 데모 계정의 거주 지역(0014)이 비어 있으면 채움 — 「가까운 순」 정렬 시연용"""
+    youth = db.scalar(select(m.User).where(m.User.email == "youth@demo.kr"))
+    if youth and youth.profile and not youth.profile.residence_region:
+        youth.profile.residence_region, youth.profile.residence_city = "경기", "성남시"
+        db.commit()
+
+
 def run() -> None:
     with SessionLocal() as db:
         _seed_admin(db)
@@ -259,12 +267,13 @@ def run() -> None:
             _seed_demo_records(db)
             _seed_org_keys(db)
             _seed_demo_members(db)
+            _seed_demo_residence(db)
             return
         pw = hash_password(DEMO_PASSWORD)
         today = date.today()
 
         youth = m.User(email="youth@demo.kr", password_hash=pw, name="김지원")
-        youth.profile = m.UserProfile(school="한국대학교 사회복지학과", target_field="복지관")
+        youth.profile = m.UserProfile(school="한국대학교 사회복지학과", residence_region="경기", residence_city="성남시")
 
         org = m.Organization(
             name="성남 이웃돌봄복지관", organization_type="WELFARE_CENTER", verification_status="APPROVED",

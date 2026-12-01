@@ -85,11 +85,6 @@ function Body() {
           )}
         </section>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Link className="button primary" to="/admin/orgs/new">기관 등록 · 코드 키 발급</Link>
-        <Link className="button" to="/admin/youth">청년 회원 관리</Link>
-        <Link className="button" to="/admin/orgs">기관 관리</Link>
-      </div>
     </div>
   );
 }

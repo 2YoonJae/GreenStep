@@ -9,7 +9,7 @@ from app import models as m
 from app import schemas as s
 from app.db import get_db
 from app.deps import activity_out, parse_uuid
-from app.domain import CATEGORY_RATE, REGION_CODE
+from app.domain import CATEGORY_RATE, REGION_CODE, near_rank
 from app.security import Principal, optional_principal
 
 router = APIRouter()
@@ -34,16 +34,17 @@ def list_activities(
     region: str = "",
     category: str = "",
     source: str = "",  # GREENSTEP | 1365 (빈 값 = 전체)
-    status: str = "",  # open(모집 중) | closed(마감) | 빈 값 = 전체 (모집 중이 앞)
-    sort: str = "recommended",
+    sort: str = "recommended",  # recommended | popular | deadline | value | latest | nearest
+    nearRegion: str = "",  # noqa: N803 — 가까운 순 기준: 청년 거주 시·도
+    nearCity: str = "",  # noqa: N803 — 가까운 순 기준: 청년 거주 시·군·구
     bonus: bool = False,
     closing: int | None = None,
     page: int = 1,
     pageSize: int = 12,  # noqa: N803 — 프론트 쿼리 이름 그대로
     db: Session = Depends(get_db),
 ):
-    # 공개 공고 = 모집 중 + 마감 (임시저장·승인 대기·반려·취소는 제외)
-    rows = list(db.scalars(select(m.Activity).where(m.Activity.status.in_(("RECRUITING", "CLOSED")))).unique())
+    # 공개 목록 = 모집 중이고 마감일이 지나지 않은 공고만 (2026-12-02: 마감 공고는 목록에서 뺌 — 상세는 기록 창에서 열 수 있음)
+    rows = list(db.scalars(select(m.Activity).where(m.Activity.status == "RECRUITING")).unique())
     code = REGION_CODE.get(region)
     kw = " ".join(q.split()).lower()
 
@@ -55,9 +56,7 @@ def list_activities(
             return False
         if source and a.source_type != source:
             return False
-        if status == "open" and not _is_open(a):
-            return False
-        if status == "closed" and _is_open(a):
+        if not _is_open(a):
             return False
         if bonus and (not d or d.weight_status == "NONE"):
             return False
@@ -72,17 +71,19 @@ def list_activities(
 
     rows = [a for a in rows if keep(a)]
     views = lambda a: a.details.view_count if a.details else 0  # noqa: E731
-    open_first = lambda a: 0 if _is_open(a) else 1  # noqa: E731
     if sort == "popular":
-        rows.sort(key=lambda a: (open_first(a), -views(a)))
+        rows.sort(key=lambda a: -views(a))
     elif sort == "deadline":
-        rows = sorted((a for a in rows if _is_open(a)), key=lambda a: a.recruit_end_date)
+        rows.sort(key=lambda a: a.recruit_end_date)
     elif sort == "value":
-        rows.sort(key=lambda a: (open_first(a), -_expected_value(a)))
+        rows.sort(key=lambda a: -_expected_value(a))
     elif sort == "latest":
         rows.sort(key=lambda a: a.created_at, reverse=True)
-    else:  # 추천: 모집 중 우선 → 조회수 + 가산 조건 보너스
-        rows.sort(key=lambda a: (open_first(a), -(views(a) + (30 if a.details and a.details.weight_status != "NONE" else 0))))
+    elif sort == "nearest" and nearRegion in REGION_CODE:
+        # 가까운 순: 같은 시·군·구 → 같은 시·도 → 시·도 중심 거리, 같으면 지역명 · 마감일 순
+        rows.sort(key=lambda a: (*near_rank(a.region_code, a.region_name, nearRegion, nearCity), a.region_name or "", a.recruit_end_date))
+    else:  # 추천: 조회수 + 가산 조건 보너스
+        rows.sort(key=lambda a: -(views(a) + (30 if a.details and a.details.weight_status != "NONE" else 0)))
 
     page = max(page, 1)
     start = (page - 1) * pageSize

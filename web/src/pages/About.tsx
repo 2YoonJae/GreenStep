@@ -33,35 +33,29 @@ function Overview() {
         </p>
       </div>
 
-      <Heading desc="봉사·사회활동, 했지만 증명되지 않습니다.">왜 GreenStep인가요?</Heading>
+      <Heading desc="봉사는 했지만, 그 가치를 증명할 방법이 없습니다.">왜 GreenStep인가요?</Heading>
       <div className="grid grid-cols-2 gap-6">
         <div className="panel">
           <p className="flex items-center gap-2 font-bold"><Icon name="user" />청년</p>
-          <p className="mt-2 text-body">활동 ‘시간’만 남고 난이도·기여도는 이력에 반영되지 않습니다. 봉사 경험을 이력서에 설득력 있게 담기 어렵습니다.</p>
+          <p className="mt-2 text-body">
+            봉사 확인서에는 ‘몇 시간’만 남습니다. 누구를 돕고 어떤 일을 했는지, 그 활동이 얼마나 의미 있었는지는 기록되지 않아 이력서에 설득력 있게 담기 어렵습니다.
+          </p>
         </div>
         <div className="panel">
           <p className="flex items-center gap-2 font-bold"><Icon name="building" />기관</p>
-          <p className="mt-2 text-body">기록 승인과 집계를 손으로 처리하고, 봉사 프로그램의 성과를 숫자로 보고할 근거가 부족합니다.</p>
+          <p className="mt-2 text-body">
+            봉사자의 활동 확인과 집계를 손으로 처리하고, 청년과 함께 만든 성과를 ESG 경영 보고서에 숫자로 담을 근거가 부족합니다.
+          </p>
         </div>
       </div>
       <div className="impact mt-6" style={{ marginBottom: 0 }}>
-        <div className="impact-grid">
-          {[
-            ['14.4%', '지난 1년 자원봉사 경험률 (13세 이상, 2025)'],
-            ['13.9%', '1365 등록자 대비 활동률 (2025)'],
-            ['1조 6,276억 원', '봉사의 경제적 가치 (2025)'],
-            ['54.2%', '취업·이직 때 ESG 수준을 고려하는 청년'],
-          ].map(([v, l]) => (
-            <div className="impact-item" key={l}>
-              <strong className="text-[26px]">{v}</strong>
-              <p>{l}</p>
-            </div>
-          ))}
-        </div>
+        <p className="text-[20px] font-bold leading-relaxed">
+          가치는 늘고 있지만 개인 이력으로는 증명되지 않는다는 간극이 <span className="text-primary">GreenStep의 출발점</span>입니다.
+        </p>
+        <p className="mt-2 text-body">
+          GreenStep은 기관이 확인한 봉사 기록 한 건 한 건을 같은 기준의 사회적 가치(원)로 바꿔, 청년에게는 증명할 수 있는 이력을, 기관에게는 보고할 수 있는 성과를 남깁니다.
+        </p>
       </div>
-      <p className="mt-3 text-[13px] text-muted">
-        출처: 국가통계포털 사회조사(2021·2023·2025) · 행정안전부 「2026 대한민국 자원봉사 현황」 · 대한상공회의소 청년 350명 조사(2025.08). 참여와 가치는 늘고 있지만 개인 이력으로는 증명되지 않는다는 간극이 GreenStep의 출발점입니다.
-      </p>
 
       <Heading desc="활동 기록을 원화 가치로 환산하고, 기관이 검증합니다.">누가 무엇을 하나요?</Heading>
       <table className="table">
@@ -185,7 +179,7 @@ function Sroi() {
               <tr><td>취약 지역 (복지 자원이 부족한 지역의 활동)</td><td className="num">+0.1</td></tr>
             </tbody>
           </table>
-          <p className="mt-3 text-[13px] text-muted">조건을 더하되 1.0 ~ 1.5 범위로 제한합니다. 기관이 공고를 등록할 때 가산 항목을 사유와 함께 신청하고, GreenStep 관리자가 공고를 승인할 때 확정합니다.</p>
+          <p className="mt-3 text-[13px] text-muted">조건을 더하되 1.0 ~ 1.5 범위로 제한합니다. 기관이 공고를 등록할 때 가산 항목을 사유와 함께 신청하고, GreenStep 관리자가 공고를 승인할 때 확정합니다. 1365 외부 봉사는 가중치를 더하지 않습니다.</p>
         </div>
       </div>
 
@@ -241,7 +235,7 @@ function Guide() {
             <li>회원가입 후 「봉사활동 찾기」에서 활동 신청</li>
             <li>신청한 활동에 참여 → 기관이 활동을 확인·승인</li>
             <li>기관 승인 결과는 「나의 활동 기록」에서 확인</li>
-            <li>「이력서 발급」에서 대표 활동 3개를 고르고 결제(3,000원) 후 발급 → PDF 저장</li>
+            <li>「이력서 발급」에서 대표 활동 3개를 고르고 결제(3,000원) 후 발급 → PDF 저장 (재발급 3번 무료)</li>
           </ol>
           <div className="mt-5 flex gap-2">
             <Link className="button primary small" to="/signup">청년 회원가입</Link>

@@ -29,6 +29,8 @@ import InfoWindow from './pages/popup/InfoWindow';
 import RejectWindow from './pages/popup/RejectWindow';
 import ApplicantWindow from './pages/popup/ApplicantWindow';
 import RecordWindow from './pages/popup/RecordWindow';
+import PersonWindow from './pages/popup/PersonWindow';
+import AdminMembers from './pages/admin/AdminMembers';
 import { AdminMemberEditWindow, AdminYouthEditWindow, FaqWindow, NoticeWindow, ProfileWindow, WithdrawWindow } from './pages/popup/FormWindows';
 
 function NotFound() {
@@ -65,6 +67,8 @@ function PopupRoutes() {
       <Route path="admin/member/:orgId/:memberId" element={<AdminMemberEditWindow />} />
       <Route path="admin/notice/:id" element={<NoticeWindow />} />
       <Route path="admin/faq/:id" element={<FaqWindow />} />
+      <Route path="admin/person/:kind/:id" element={<PersonWindow />} />
+      <Route path="admin/person/:kind/:orgId/:memberId" element={<PersonWindow />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
@@ -103,6 +107,7 @@ function SiteRoutes() {
         <Route path="/admin/youth" element={<AdminYouth />} />
         <Route path="/admin/youth/:id" element={<AdminYouth />} />
         <Route path="/admin/orgs" element={<AdminOrgs />} />
+        <Route path="/admin/members" element={<AdminMembers />} />
         <Route path="/admin/orgs/new" element={<AdminOrgs mode="new" />} />
         <Route path="/admin/orgs/:id" element={<AdminOrgs />} />
         <Route path="/admin/orgs/:id/edit" element={<AdminOrgs mode="edit" />} />

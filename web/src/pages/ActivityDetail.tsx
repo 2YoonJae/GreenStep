@@ -104,7 +104,7 @@ export default function ActivityDetail() {
             ) : (
               <>
                 <div><dt>대상자</dt><dd>{a.targetGroup || '—'}</dd></div>
-                <div><dt>수행 업무</dt><dd>{a.tasks || '—'}{a.individualSupport ? ' · 1:1 개별 지원' : ''}</dd></div>
+                <div><dt>수행 업무</dt><dd>{a.tasks || '—'}</dd></div>
                 <div><dt>기관 가중치</dt><dd>{a.weight.toFixed(1)}{a.weightStatus === 'CONFIRMED' ? ` · ${weightFlagText(a.weightFlags)}` : a.weightStatus === 'CANDIDATE' ? ' · 가산 신청 중(관리자 확인 전)' : ''}</dd></div>
               </>
             )}

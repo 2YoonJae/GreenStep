@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { SubPage } from '../../components/SubPage';
 import { RequireRole } from '../../components/Guards';
 import { openForm } from '../popup/FormWindows';
+import { residenceText } from '../../components/ResidenceFields';
 import { onPopupMessage } from '../../lib/popup';
 import { AccountSecurity } from '../../components/AccountSecurity';
 import { Empty, ErrorBox, Kpis, Loading } from '../../components/ui';
@@ -56,7 +57,7 @@ function Body() {
         <div className="flex-1">
           <p className="text-xl font-bold">{user.name}님</p>
           <p className="text-[15px] text-muted">
-            {user.school || '학교 미입력'} · 희망 분야 {user.targetField} · {user.email}
+            {user.school || '학교 미입력'} · {residenceText(user) || '거주 지역 미입력'} · {user.email}
           </p>
         </div>
         <button className="button small" onClick={() => openForm.profile()}>회원정보 수정</button>

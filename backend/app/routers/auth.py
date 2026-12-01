@@ -74,9 +74,12 @@ def signup_youth(body: s.YouthSignupIn, response: Response, db: Session = Depend
     email = body.email.strip().lower()
     if _find_user(db, email):
         raise HTTPException(409, "이미 가입된 이메일입니다.")
+    if not body.profile.residence_region or not body.profile.residence_city.strip():
+        raise HTTPException(400, "현재 거주 지역(시·도와 시·군·구)을 입력해 주세요.")
     user = m.User(email=email, password_hash=hash_password(body.password), name=body.name.strip())
     user.profile = m.UserProfile(
-        school=body.profile.school.strip(), target_field=body.profile.target_field, marketing_consent=body.profile.marketing_consent,
+        school=body.profile.school.strip(), residence_region=body.profile.residence_region,
+        residence_city=body.profile.residence_city.strip(), marketing_consent=body.profile.marketing_consent,
     )
     db.add(user)
     try:
@@ -97,7 +100,7 @@ def check_org_key(body: s.OrgKeyCheckIn, db: Session = Depends(get_db)):
         raise HTTPException(404, UNKNOWN_ORG_KEY)
     if org.verification_status != "APPROVED":
         raise HTTPException(403, SUSPENDED_ORG)
-    return s.OrgKeyCheckOut(org_name=org.name)
+    return s.OrgKeyCheckOut(org_name=org.name, needs_intro=not (org.profile and org.profile.intro.strip()))
 
 
 @router.post("/auth/org/signup", response_model=s.SessionOut)
@@ -114,6 +117,10 @@ def signup_org(body: s.OrgSignupIn, response: Response, db: Session = Depends(ge
     if org is None or org.verification_status != "APPROVED":
         raise HTTPException(403, SUSPENDED_ORG)
     mgr = body.manager
+    # 기관 소개는 관리자가 아니라 기관이 입력 — 아직 없으면(첫 직원) 필수, 이미 있으면 받은 값은 무시(마이페이지에서 수정)
+    needs_intro = not (org.profile and org.profile.intro.strip())
+    if needs_intro and not body.intro.strip():
+        raise HTTPException(400, "기관 소개를 입력해 주세요.")
     phone = re.sub(r"[^0-9-]", "", mgr.phone)
     if len(re.sub(r"\D", "", phone)) < 9:
         raise HTTPException(400, "연락처를 확인해 주세요. (예: 010-1234-5678)")
@@ -132,6 +139,10 @@ def signup_org(body: s.OrgSignupIn, response: Response, db: Session = Depends(ge
     )
     if key.used_at is None:
         key.used_at = func.now()
+    if needs_intro:
+        if org.profile is None:
+            org.profile = m.OrganizationProfile(intro="")
+        org.profile.intro = body.intro.strip()
     db.add_all([user, member])
     try:
         db.commit()
@@ -200,7 +211,8 @@ def update_me(body: s.MeUpdateIn, user: m.User = Depends(require_youth), db: Ses
         user.name = body.name.strip()
     if body.profile is not None and user.profile is not None:
         user.profile.school = body.profile.school.strip()
-        user.profile.target_field = body.profile.target_field
+        user.profile.residence_region = body.profile.residence_region
+        user.profile.residence_city = body.profile.residence_city.strip()
         user.profile.marketing_consent = body.profile.marketing_consent
     db.commit()
     db.refresh(user)
@@ -251,6 +263,7 @@ def anonymize_user(db: Session, user: m.User) -> None:
     if user.profile is not None:
         user.profile.school = ""
         user.profile.target_field = ""
+        user.profile.residence_region = user.profile.residence_city = ""
         user.profile.marketing_consent = False
         # 유효한 신청은 취소하고 모집 인원에서 뺌
         apps = db.scalars(

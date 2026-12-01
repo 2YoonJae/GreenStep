@@ -47,7 +47,7 @@ esg/
    ├─ api/                     # 1365 수집 워커: greenstep_collector.py, .env(비밀), .env.example, Dockerfile
    │                           #   data/*.json 은 옛 파일 수집 방식의 잔재(미사용, git 제외)
    ├─ backend/                 # FastAPI + SQLAlchemy 2 + Alembic + psycopg3 + argon2 + PyJWT
-   │  ├─ alembic/versions/     # 0001 스키마(.sql 원본+.py), 0002 수집 테이블, 0003 image_url 삭제, 0004 기관 코드 키, 0005 이력서 발급본, 0006 기록 확장, 0007 ESG 경영 보고서, 0008 1365 기록 정보, 0009 관리자·공고 심사·직원 정보·관심 활동·결제, 0010 공개 공고 가중치 상태 정리, 0011 공지·FAQ 테이블 + 1365 관리자 확인 정보, 0012 1365 활동 장소 + 확인서 원래 파일명(여러 장)
+   │  ├─ alembic/versions/     # 0001 스키마(.sql 원본+.py), 0002 수집 테이블, 0003 image_url 삭제, 0004 기관 코드 키, 0005 이력서 발급본, 0006 기록 확장, 0007 ESG 경영 보고서, 0008 1365 기록 정보, 0009 관리자·공고 심사·직원 정보·관심 활동·결제, 0010 공개 공고 가중치 상태 정리, 0011 공지·FAQ 테이블 + 1365 관리자 확인 정보, 0012 1365 활동 장소 + 확인서 원래 파일명(여러 장), 0013 이력서 무료 재발급 안내 문구(데이터만), 0014 청년 현재 거주 지역
    │  └─ app/                  # main, config, db, models, schemas(camelCase), security, domain, deps, records(기록 공통 계산), seed
    │     └─ routers/           # auth(가입·로그인·비밀번호 변경·탈퇴), admin(관리자), org(공고·기록 승인·기관/직원 정보), reports(ESG 경영 보고서), youth(신청·기록 제출·이력서·관심 활동, /verify), public
    └─ web/                     # React 18.3 + TS 5.6 + Vite 6 + Tailwind 4.1 + react-router 6
@@ -76,7 +76,7 @@ esg/
   - `api/.env`가 없으면 compose 전체가 실패한다 (`env_file` 필수). 다른 PC에서는 `copy api\.env.example api\.env` 후 Decoding 키 입력. → `required: false`로 바꾸자는 제안이 미결정 상태.
 - 웹만 개발: `cd src/web && npm install && npm run dev` (http://localhost:5173)
 - API 모드 `VITE_API_MODE`: Docker 빌드 기본 **http**(DB 사용), `web/.env.example`·로컬 dev 기본 **mock**
-  - mock: localStorage `greenstep-demo-v7`, 세션 `greenstep-session-v1`, 푸터 "데모 데이터 초기화"
+  - mock: localStorage `greenstep-demo-v9`, 세션 `greenstep-session-v1`, 푸터 "데모 데이터 초기화"
   - http 모드: 전체 기능 구현(신청·1365 확인서 제출·관리자 검증·기관 승인/반려·봉사 이력서·ESG 경영 보고서·관리자·공지/FAQ·결제 목업). 없는 경로는 501
 - DB 직접 보기: `docker exec -it greenstep-db psql -U greenstep` 또는 DB 도구 `localhost:5433` (user/pw/db 모두 `greenstep`)
 - DB 초기화: `docker compose down -v` (데이터 전부 삭제 — 사용자 확인 필요)
@@ -88,23 +88,24 @@ esg/
 
 - 볼륨은 PG18+ 방식 `pgdata:/var/lib/postgresql` (볼륨명 `src_pgdata`).
 - 노션 11개 테이블: users, organizations, org_members, activities, applications, participations, evidence_documents, verification_logs, record_attributions, valuation_rules, social_value_calculations
+- 청년 프로필(2026-12-02): **희망 분야 제거**(`target_field` 컬럼만 남김, API·화면에서 뺌) → **현재 거주 지역** `user_profiles.residence_region`(시·도, REGION_CODE 키) · `residence_city`(시·군·구) — 가입 때 필수(서버 400), 회원정보 수정·관리자 청년 수정에서 변경(`components/ResidenceFields.tsx`). 김지원 = 경기 성남시(`seed.py _seed_demo_residence`)
 - 확장 1:1 테이블 (사용자가 "확장 테이블로 분리" 선택): user_profiles, organization_profiles, activity_details, participation_details(0006: note, submitted_at, reviewed_at, reviewed_by, reject_reason — 시드 기록은 행 없음)
 - 수집용: sync_runs, external_sync_state
 - 0009: `admin_accounts`(user_id PK) · `saved_activities`(user_id, activity_id PK) · `payments`(kind RESUME/REPORT, target_id, amount_krw, method CARD/TRANSFER/EASY, status) · `org_members` phone·department·position · `activity_details` weight_note·review_reason·reviewed_at · `activities.status`에 PENDING·REJECTED 추가 · `esg_reports.revision`(0~3) · `organization_keys_used_ck` 제거
-- 기관 코드 키: `organization_keys`(key_code PK, organization_id UNIQUE, issued_at, used_at=처음 가입 시각) + `organizations.business_api_key`(사본). **2026-12-01 사용자 지시로 변경: 기관이 먼저 연락 → 관리자가 기관 정보를 등록하며 임의 키 `GS-XXXX-XXXX` 발급(바로 APPROVED) → 직원이 키 + 개인정보(이름·이메일·비밀번호·연락처 필수, 부서·직책 선택)로 가입. 키 1개 = 기관 1곳, 직원 여러 명(첫 활성 직원 OWNER, 이후 MANAGER, 바로 ACTIVE)**. 키 재발급 = 기존 행 삭제 후 새 행. 기관 이용 중지 = `verification_status` REJECTED(가입·공고·보고서 불가). 심사 대기(PENDING)·데모 심사 승인 버튼은 폐기. 데모 키 `GS-DEMO-0001~0003` = 성남·마포·환경모임에 연결(`seed.py _seed_org_keys`, mock `seedOrgKeys`)
+- 기관 코드 키: `organization_keys`(key_code PK, organization_id UNIQUE, issued_at, used_at=처음 가입 시각) + `organizations.business_api_key`(사본). **2026-12-01 사용자 지시로 변경: 기관이 먼저 연락 → 관리자가 기관 정보를 등록하며 임의 키 `GS-XXXX-XXXX` 발급(바로 APPROVED) → 직원이 키 + 개인정보(이름·이메일·비밀번호·연락처 필수, 부서·직책 선택)로 가입. 키 1개 = 기관 1곳, 직원 여러 명(첫 활성 직원 OWNER, 이후 MANAGER, 바로 ACTIVE)**. **2026-12-01 추가 지시: 가입 화면 「확인」으로 키가 확인돼야 가입 버튼이 열림(키를 고치면 다시 확인, 서버도 키 검사). 기관 소개는 관리자가 등록 때 넣지 않고(`AdminOrgIn.intro` 는 수정 때만) 첫 직원이 가입할 때 입력(필수) — key-check 응답 `needsIntro`(= `organization_profiles.intro` 비어 있음), 가입 `intro` 는 소개가 없을 때만 저장, 이미 있으면 무시(마이페이지에서 수정)**. 키 재발급 = 기존 행 삭제 후 새 행. 기관 이용 중지 = `verification_status` REJECTED(가입·공고·보고서 불가). 심사 대기(PENDING)·데모 심사 승인 버튼은 폐기. 데모 키 `GS-DEMO-0001~0003` = 성남·마포·환경모임에 연결(`seed.py _seed_org_keys`, mock `seedOrgKeys`)
 - 노션과 다르게 정한 점 (ERD 기준): `business_no` 숫자 10자리 VARCHAR(10), `org_members.password_hash` 없음, `businiess_api_key`는 0004에서 `business_api_key`로 추가, DATETIME → TIMESTAMPTZ, 상태값은 영문 코드 + CHECK
 - 기관 유형은 노션 예시 기준. 공고 상태: `DRAFT` / `PENDING`(관리자 승인 대기) / `REJECTED`(반려) / `RECRUITING` / `CLOSED` / `CANCELLED`. 출처 `source_type`: `GREENSTEP` / `1365`
 - 봉사 이력서 발급본: `resume_documents`(0005) — confirm_no `GSR-연도-순번-코드` UNIQUE, total_minutes, total_value_krw, `snapshot` JSONB(= API `ResumeDoc` JSON 그대로, 발급 후 고정), issued_at. 재발급 = 새 행
 - ESG 경영 보고서: `esg_reports`(0007) — organization_id, year, version(UNIQUE 셋), design `A|B|C`, status DRAFT/PAID/PUBLISHED, 본문 컬럼 headline·greeting·signer·intro·highlights·plan, ai_usage_greeting/intro(0~3), snapshot JSONB(= API ReportSnapshot), confirm_no `GS-연도-순번-코드` UNIQUE, paid_at·published_at. 발행본은 snapshot·confirm_no·published_at 필수(CHECK), 기관·연도당 발행 전 보고서 1개(부분 UNIQUE 인덱스)
 - 1365 기록 정보: `participation_details`(0008) external_title·external_org_name·external_category(CHECK 4개 분야)·certificate_name. 파일은 `evidence_documents`
 - 0011: `notices`(title, body, pinned, notice_date) · `faqs`(category 청년/기관/사회적 가치/기타, question, answer, sort_order) — 처음 공지 4개·FAQ 9개를 마이그레이션이 넣음(mock `seedNotices`/`seedFaqs` 같은 문구) · `participation_details` verified_work·verified_place·verified_org
-- 스키마 변경은 새 Alembic 마이그레이션으로 (기존 0001~0012 수정 금지). backend 컨테이너가 시작 시 `alembic upgrade head` 실행.
+- 스키마 변경은 새 Alembic 마이그레이션으로 (기존 0001~0014 수정 금지). backend 컨테이너가 시작 시 `alembic upgrade head` 실행.
 
 ## 백엔드 · 인증
 
 - 라우터: `/auth/*`(청년 가입·기관 직원 가입 `{orgKey, manager}`·청년/기관/관리자 로그인, refresh, logout), `PATCH /me`, `POST /me/password`·`/me/withdraw`, 청년 `POST|DELETE /activities/{id}/applications`·`GET /me/applications`·`GET|POST /me/participations`·`POST /me/participations/external`·`GET|POST /me/resume`·`GET /me/saved`·`PUT|DELETE /me/saved/{id}`, `/org/*`(me·`PATCH /org/me`·`PATCH /org/me/member`, dashboard, activities CRUD·상태, participations 목록·approve·reject, **applicants 목록·`POST /org/applications/{id}/records`(기관 직접 확인 → 승인/반려)**), `/admin/*`(아래), 공개(`/activities`, `/stats`, `/verify`, `/notices`, `/faqs`)
 - 신청·기록 규칙(mock과 동일): 신청은 GreenStep 공고·모집 중·마감일 전·정원 이내(공고 행 `FOR UPDATE`), 재신청은 같은 행을 APPLIED로, 취소는 활동 시작 전까지. 기록 제출은 유효 신청(APPLIED/시드의 APPROVED) 필요, 활동 기간 안·오늘 이전, 0.5시간 단위 내림 0.5~12h, 같은 날짜 중복(반려 제외) 409 → PENDING + 제출 시점 계산 행. 승인 시 approved_minutes = 내림 시간, verification_logs·record_attributions 갱신, 처리 담당자 기록. 반려 사유 필수
-- **GreenStep 공고 봉사 확인 = 기관이 직접 승인/반려** (사용자 지시, 2026-11-29): 청년은 신청만, 기록은 내지 않음. 기관 대시보드 「신청자 봉사 활동 확인」(자기 기관 GreenStep 공고의 유효한 신청 목록, `GET /org/applicants`) → 「활동 확인」 새 창(`/popup/org/applicant/:applicationId`)에서 활동일·시작·종료 시간 입력 후 **승인**(바로 APPROVED → 청년 기록·이력서 발급 대상·기관 집계 반영) 또는 **반려**(사유 필수, REJECTED). 서버 `POST /org/applications/{id}/records` = `records.py new_participation`(청년 제출과 같은 검사·스냅샷, 메모 "기관 담당자 확인 기록") + `org.py _decide`. 신청 행 `FOR UPDATE`. 한 신청에 여러 회차 승인 가능(같은 날짜 중복 409). mock 동일(`newParticipation`). 「승인 대기 기록」 표는 대기 기록이 있을 때만 표시(서버 API로 청년이 제출한 기록용)
+- **GreenStep 공고 봉사 확인 = 기관이 직접 승인/반려** (사용자 지시, 2026-11-29): 청년은 신청만, 기록은 내지 않음. 기관 대시보드 「신청자 봉사 활동 확인」(2026-12-02: **공고별로 묶어 표시** + 활동 선택·청년 이름 검색 — `components/ApplicantGroups.tsx`, 관리자 기관 상세도 같음. 「우리 기관 공고에 신청한 청년 n명」 문구·「승인 대기 기록」 표 제거, KPI 4번째 = 게시 중인 활동)(자기 기관 GreenStep 공고의 유효한 신청 목록, `GET /org/applicants`) → 「활동 확인」 새 창(`/popup/org/applicant/:applicationId`)에서 활동일·시작·종료 시간 입력 후 **승인**(바로 APPROVED → 청년 기록·이력서 발급 대상·기관 집계 반영) 또는 **반려**(사유 필수, REJECTED). 서버 `POST /org/applications/{id}/records` = `records.py new_participation`(청년 제출과 같은 검사·스냅샷, 메모 "기관 담당자 확인 기록") + `org.py _decide`. 신청 행 `FOR UPDATE`. 한 신청에 여러 회차 승인 가능(같은 날짜 중복 409). mock 동일(`newParticipation`). (「승인 대기 기록」 표는 2026-12-02 삭제 — 서버 승인/반려 API 는 남음)
   - 2026-11-29 실제 화면으로 검증: 청년 신청 클릭 → 기관 「활동 확인」(실제 마우스 클릭 → 새 창) → 승인 → 창 닫힘·대시보드 갱신·토스트 → 청년 이력서 1건 반영·발급, DB 각 테이블 확인. 반려·중복·미래·기간 밖·12시간 초과·청년 토큰 거부 확인 후 테스트 데이터 삭제
   - 팝업 차단으로 현재 탭에서 열린 경우 `closePopup()`이 닫는 대신 이전 화면으로 돌아감
 - **활동 기록 제출 화면은 1365 활동확인서 기록만** (사용자 지시, 2026-11-27): `RecordNew.tsx`에서 GreenStep 공고 기록 탭·폼과 메모 입력 제거, MyPage 신청 목록의 「기록 제출」 버튼 제거. 서버의 GreenStep 기록 제출 API(`POST /me/participations`)는 남아 있으나 화면에서 쓰지 않음
@@ -120,7 +121,7 @@ esg/
 - access JWT는 응답 본문 → 웹은 메모리 보관, refresh JWT는 httpOnly 쿠키 `gs_refresh` (path `/api/v1/auth`)
 - 역할 YOUTH / ORG / ADMIN(JWT role, `deps.require_admin` = admin_accounts 행). 기관은 `verification_status=APPROVED`여야 공고 등록.
 - 비밀번호 변경 `POST /me/password`(모든 역할) · 회원 탈퇴 `POST /me/withdraw`(청년·기관 직원, 비밀번호 확인): WITHDRAWN + 이름 "탈퇴회원"·이메일 `withdrawn-…@deleted.invalid`·학교/연락처 삭제, 유효 신청 취소(인원 감소), 관심 활동 삭제, 발급 이력서 snapshot 의 이름·이메일 삭제, 기관 직원은 membership REMOVED. 기록·집계 수치는 유지
-- 관리자 API `/admin/*` (routers/admin.py): overview, youth 목록·상세(신청·기록·이력서·결제)·정지/해제·**수정 `PATCH /admin/youth/{id}`(이름·이메일·학교·희망 분야·새 비밀번호)**, **직원 수정 `PATCH /admin/members/{id}`(+역할)**, **계정 삭제 `DELETE /admin/users/{id}` = 회원 탈퇴와 같은 익명화(`auth.py anonymize_user`)**, **공지·FAQ CRUD `/admin/notices`, `/admin/faqs`**, orgs 등록·수정·키 재발급·직원 해제·ESG 집계(`build_snapshot`)·보고서·신청자 확인(org.py `applicants_of`/`record_for` 재사용, verifier MANUAL), 공고 심사, 1365 검증
+- 관리자 API `/admin/*` (routers/admin.py): overview, youth 목록·상세(신청·기록·이력서·결제)·정지/해제·**수정 `PATCH /admin/youth/{id}`(이름·이메일·학교·거주 지역·새 비밀번호)**, **직원 수정 `PATCH /admin/members/{id}`(+역할)**, **계정 삭제 `DELETE /admin/users/{id}` = 회원 탈퇴와 같은 익명화(`auth.py anonymize_user`)**, **공지·FAQ CRUD `/admin/notices`, `/admin/faqs`**, orgs 등록·수정·키 재발급·직원 해제·ESG 집계(`build_snapshot`)·보고서·신청자 확인(org.py `applicants_of`/`record_for` 재사용, verifier MANUAL), 공고 심사, 1365 검증
 - **가중치 (2026-12-01 사용자 지시)**: 기관이 공고 등록 때 가산 항목(직무 난이도 +0.2 · 모집 부족 +0.2 · 취약 지역 +0.1)을 체크 + 신청 사유(필수) → `weight_status` CANDIDATE, weight 1.0 → **관리자가 공고 승인 때 항목 조정·확정** → weight = 1.0+합계(최대 1.5), CONFIRMED(합계 0이면 NONE). 승인된(모집 중) 공고는 가산 항목 변경 불가(임시저장으로 내리면 재심사). 난이도 키워드 자동 분류는 참고 표시만. `domain.py weight_of` ↔ `lib/sroi.ts weightOf/WEIGHT_RULES`, 난이도 키워드 `domain.py` ↔ `difficulty.ts` 동기 유지.
 - **공고 심사**: 기관의 게시 요청(입력 status RECRUITING)은 승인 전 공고면 PENDING. 관리자 승인 → RECRUITING(마감일 지났으면 CLOSED) / 반려 → REJECTED + review_reason → 기관이 고쳐 재요청. 기관 상태 전환: DRAFT·REJECTED·PENDING ↔ DRAFT/PENDING, RECRUITING → DRAFT(신청자 없을 때)/CLOSED/CANCELLED. 게시 전 공고는 작성 기관·관리자만 조회, 삭제 가능
 - `JWT_SECRET`, DB 비밀번호 기본값은 로컬 개발용.
@@ -144,10 +145,11 @@ esg/
 - 집계·이력서·보고서에는 **기관 승인(APPROVED) 기록만** 반영
 - 1365 확인서 기록은 `EXTERNAL_PENDING`(검증 대기)
 - **기관 ESG 등급은 매기지 않는다** (등급 표시 제거됨)
-- **가격 (2026-12-01 확정)**: 봉사 이력서 **3,000원(발급할 때마다)**, ESG 경영 보고서 **10,000원**. 결제는 **목업 결제 창**(새 창 `/popup/pay`, `lib/payment.ts requestPayment` → 결제 수단 반환, 팝업 차단 시 안내만) → 서버가 `payments` 행 기록. 이력서 `POST /me/resume {featured, paymentMethod}`, 보고서 `POST /org/reports/{id}/pay {method}`. 가격 `domain.py RESUME_PRICE/REPORT_PRICE` ↔ `lib/sroi.ts PRICES`
+- **가격 (2026-12-01 확정)**: 봉사 이력서 **3,000원 — 결제 1번 = 발급 + 재발급 3번 무료, 그 뒤 다시 결제**(2026-12-01 사용자 지시. 남은 횟수 = 발급본을 순서대로 보며 결제한 발급본이면 3, 무료 발급본이면 −1 — `youth.py _resume_free_left` ↔ mock `resumeFreeLeft`, `GET /me/resume/quota`, 무료 없고 결제 수단 없으면 402, 사용자 행 `FOR UPDATE`. `RESUME_FREE_REISSUES` ↔ `lib/sroi.ts`), ESG 경영 보고서 **10,000원**. 결제는 **목업 결제 창**(새 창 `/popup/pay`, `lib/payment.ts requestPayment` → 결제 수단 반환, 팝업 차단 시 안내만) → 서버가 `payments` 행 기록. 이력서 `POST /me/resume {featured, paymentMethod?}`, 보고서 `POST /org/reports/{id}/pay {method}`. 가격 `domain.py RESUME_PRICE/REPORT_PRICE` ↔ `lib/sroi.ts PRICES`
 - **ESG 경영 보고서 수정 제한**: 한 번 결제 = 발행 + 발행 후 수정(새 버전) **3번 무료**(`revision` 1~3, 결제 완료 상태로 복사), 4번째 새 버전은 DRAFT(revision 0)로 시작해 재결제. 버튼 "결제하기 (10,000원)", "수정하기 (무료 n회 남음)" / "수정하기 (재결제 필요)"
 - **관심 활동**: 청년 계정별 DB(`saved_activities`, `GET /me/saved`, `PUT|DELETE /me/saved/{id}`), 비로그인·기관은 안내만(`lib/saved.ts`). 봉사활동 찾기 `?saved=1`(메뉴 「관심 활동」), 마이페이지 목록
-- **마감 공고 보기**: 공개 목록 = RECRUITING + CLOSED, 모집 상태 필터 `?status=open|closed`(기본 전체, 모집 중 먼저), 메뉴 「마감된 활동」. 마감 공고 상세 열람 가능·신청 불가
+- **공개 공고 목록 = 모집 중만** (2026-12-02 사용자 지시: 마감 공고는 목록에서 빼고 「마감된 활동」 메뉴 삭제, `status` 쿼리 폐기. DB 행은 그대로 — 기록·이력서·기관 활동 관리용, 상세 `/activities/{id}` 는 기록 창에서 열림·신청 불가)
+- **가까운 순** (2026-12-02): `sort=nearest&nearRegion=&nearCity=`(화면이 로그인한 청년의 거주 지역을 보냄) → 같은 시·군·구(지역명에 시·군·구 포함) → 같은 시·도 → 시·도 중심 좌표 거리 → 지역명 · 마감일. `domain.py REGION_CENTER/near_rank` ↔ `data/types.ts REGION_CENTER/nearRank`. 거주 지역 없으면 추천순 + 안내 문구
 - 봉사 이력서: A4, 확인번호, `/verify`에서 진위 조회
   - 디자인 원본 `청년 봉사 이력서.html`(레포 최상위, 공개 제외 대상) → `pages/youth/Resume.tsx` `ResumeSheets` + `styles/resume.css`(`.rs-` 접두사, 항상 라이트). 제1면 인적사항·SROI 요약·분야별 비중·수행 업무 3열, 제2면~ 「04. 기관 승인 봉사활동 기록」 = **승인 기록 한 건 = 카드 한 장**(`ResumeDoc.records`, 활동일순, 한 면 5장, 마지막 면은 최대 4장 + 합계 줄). 카드의 장소·기관 유형·업무는 `records[].activityId`로 `activities`(공고별 묶음)에서 가져옴. 마지막 면에 증명 문구 + 주홍 직인. 별도 전체 내역 표(05)는 두지 않음. `records` 도입 전 발급본은 공고별 묶음 카드(한 면 4장)로 표시(새로 발급하면 기록별). 「PDF 저장·인쇄」 버튼 있음(실제 발급 문서라 인쇄 허용)
   - 원본 대비 변경: 생년월일·연락처·담당자 이름·기관 전화 제외(DB에 없음), QR → 확인번호 + `/verify`, ESG 영역(S/E/G) → GreenStep 4개 분야, 제출 목적·증빙 필터·CSV 제외
@@ -162,7 +164,7 @@ esg/
   - 원본 대비 변경: 환경 지표·외부 ESG 평가 등급 → GreenStep 지표(등급 없음), 기관장 사진 자리 → 기관명 첫 글자(사진 기능 제거 결정), 예시 수치 → DB 집계
   - 편집 중인 본문은 입력하는 즉시 미리보기에 반영(`LiveEditor`), 저장은 입력칸을 벗어날 때
 - AI 초안: 인사말·기관소개만, 섹션당 3회 (placeholder, 모델 미정)
-- 기관 가입 = 관리자 기관 등록·키 발급 → 직원이 키로 가입 (위 "기관 코드 키"). 기관 소개는 관리자가 등록 때 입력하거나 기관이 마이페이지에서 수정
+- 기관 가입 = 관리자 기관 등록·키 발급 → 직원이 키로 가입 (위 "기관 코드 키"). 기관 소개는 첫 직원이 가입할 때 입력, 이후 기관 마이페이지(또는 관리자 기관 수정)에서 수정
 
 ## 확정된 UI 결정
 
@@ -179,11 +181,12 @@ esg/
   - 로고 아래 문구: 청년 포털 "청년의 실천을, 사회적 가치로", 기관 포털 **"기관의 실천을 ESG경영으로"**
 - **유틸바 오른쪽**: 다크모드 스위치 · 로그인 · 회원가입. **고객지원은 다시 상단 메뉴(봉사 이력서 오른쪽, 기관은 ESG 경영 보고서 오른쪽)** — 2026-12-01 사용자 지시로 유틸바에서 되돌림.
 - 홈(/)에서는 상단 메뉴 아무것도 선택하지 않음 (예전 "홈 = 봉사활동 찾기 선택" 규칙 폐기, 사용자 지시)
-- 봉사활동 찾기 하위 메뉴: 전체 활동 · 마감 임박 · 마감된 활동 · 관심 활동 (인기 활동·분야 4개 메뉴 삭제, 사용자 지시. 필터·URL 은 그대로 동작)
+- 봉사활동 찾기 하위 메뉴: 전체 활동 · 마감 임박 · 관심 활동 (「마감된 활동」은 2026-12-02 삭제) (인기 활동·분야 4개 메뉴 삭제, 사용자 지시. 필터·URL 은 그대로 동작). 목록 화면의 「가산 조건 활동만」·「7일 안에 마감」 체크박스, 전체/모집 중/마감/관심 활동 버튼, 아래 「예상 가치는 활동 1회 기준…」 안내 문구 제거(2026-12-01, `?bonus`·`?closing` URL 은 동작)
 - 고객지원 공지·FAQ = 서버 DB(`GET /notices` 고정 먼저·게시일순, `GET /faqs` sort_order 순). 관리자 「고객지원 관리」(`/admin/support`, `?tab=faq`)에서 추가·수정(새 창)·삭제
 - 봉사 이력서 마지막 면의 "※ 승인 대기 n건과 반려 n건은 이력서에 반영하지 않았습니다" 문구 삭제(홈 목업 resume.html 도)
 - 유틸바 로그인 후: `김지원님 · 마이페이지`(청년 → `/me`), `담당자명님 · 마이페이지`(기관 → **`/org/me`**, 대시보드와 분리), `관리자 · 관리자 홈`(관리자 → `/admin`)
 - 마이페이지는 봉사 이력서 메뉴에서 제거, 유틸바에서만 진입. **청년 마이페이지는 별도 섹션 `youthMy`(portals [])** — 상단 「봉사 이력서」가 선택되지 않음(`sectionOf('resume')` = `/me/` 하위만). 청년 마이페이지: 회원정보 수정(새 창)·관심 활동·비밀번호 변경·탈퇴. 기관 마이페이지(`/org/me`, MENU `orgMy` portals []): 기관명 표시, 내 정보(이름·연락처·부서·직책)·기관 정보(주소·공식 이메일·소개) 수정, 비밀번호 변경, 탈퇴(기관명·유형·사업자번호는 관리자만)
+- **관리자 회원 개인정보** (2026-12-02): 청년 회원 목록·「기관 직원 목록」(`/admin/members`, 메뉴 기관 관리 하위, `GET /admin/members`)·기관 상세 직원 표에서 **보기(새 창 `/popup/admin/person/youth/:id` · `/popup/admin/person/member/:orgId/:memberId`, `pages/popup/PersonWindow.tsx`, 보기 전용) · 수정(기존 수정 창) · 삭제(익명화)**. 관리자 홈의 바로가기 버튼 3개와 기관 목록의 「+ 기관 등록 · 코드 키 발급」 버튼 삭제 → 기관 등록은 메뉴 「기관 관리 > 기관 등록 · 코드 키 발급」으로만
 - **관리자 포털**: 유틸바 **「Green관리자」 탭을 Green기관 오른쪽에 항상 표시**(2026-12-01 사용자 지시, 비로그인 → `/admin/login`, 관리자 로그인 → `/admin`). 푸터 「관리자」 링크 제거. 상단 메뉴 관리자 홈 · 청년 회원 · 기관 관리 · 심사(공고 승인 / 1365 확인서 검증) · 고객지원 관리(공지 / FAQ), 로고 아래 "GreenStep 관리자". 로그인 전 `/admin/*` → `/admin/login`(메뉴 없음). 관리자는 봉사 신청·이력서 발급 같은 개인 행동은 하지 않음(사용자 선택: 관리자 화면에서 조회·처리)
 - **푸터 약관**: `lib/info.ts` 이용약관(11조: 가격·무료 수정 3회·환불·탈퇴 포함) · 개인정보처리방침(수집 항목·목적·보유 기간·제3자 제공·안전성·권리·책임자) — 새 창 760×760
 - 메가메뉴: hover 시 하위 메뉴 열이 각 메뉴 바로 아래 정렬. 메가메뉴 안의 "청년/기관 회원 전용" 라벨 제거
@@ -247,6 +250,9 @@ esg/
    - mock DB 키 `greenstep-demo-v5`로 올림(이전 저장분은 새로 생성). mock 에 승인 대기 공고 `a12` 시드
 12. 후속 수정 (2026-12-01) — 11·12를 한 커밋으로 반영 — 마이그레이션 0011. 홈 메뉴 선택 해제 · 고객지원 상단 메뉴 복귀 · 공지/FAQ DB+관리자 관리 · 청년 마이페이지 분리 · 1365 사진만+관리자 확인 정보 · 봉사활동 찾기 메뉴 정리 · 이력서 대기/반려 문구 삭제 · 관리자 회원 수정/삭제. mock DB 키 `greenstep-demo-v6`. 헤드리스 Edge 로 검증 후 테스트 계정·기록·파일 삭제
 13. 추가 요청 (2026-12-01) — 마이그레이션 0012 (한 커밋으로 반영). Green관리자 탭 · 모달 → 새 창 전부 · 기관 가입 「확인」 버튼(`POST /auth/org/key-check {orgKey}` → `{orgName}` / 404 「코드가 잘못되었거나 없는 코드입니다.」 / 403 이용 중지, 초록·빨강 문구) · 데모 기관 3곳 직원 1명씩(`seed.py DEMO_MEMBERS _seed_demo_members`, 활성 직원 없는 데모 기관만 — org@demo.kr 한지민(성남) · mapo@demo.kr 이수빈(마포) · eco@demo.kr 정다은(환경모임), 비밀번호 demo1234, mock m1~m3) · 봉사 기록 보기 창 · 1365 확인서 여러 장 + 활동 장소. mock DB 키 `greenstep-demo-v7`. API 스모크 + 헤드리스 Edge(CDP) 화면 확인 후 테스트 기록·파일 삭제
+14. 추가 요청 2 (2026-12-01) — 마이그레이션 0013(문구만). 봉사활동 찾기 체크박스·모집 상태 버튼·안내 문구 제거 · 청년 희망 분야 「ESG·CSR 기업」 → 「환경 정화」·「기타」 추가(`TARGET_FIELDS`) · 이력서 결제 1번 = 발급 + 재발급 3번 무료 · 공고 1:1 개별 지원 체크박스·표시 제거(직무 난이도 자동 분류 = 대상 + 직접 지원 업무만, `judge_difficulty(target, tasks)` ↔ `judgeDifficulty`. DB 컬럼 `activity_details.individual_support` 는 남김, API 에서 뺌) · 기관 소개 = 첫 직원 가입 때 입력 · 가입은 키 「확인」 후에만 · 푸터 「팀 아이스볼 · …」 줄 제거. mock DB 키 `greenstep-demo-v8`. API 스모크(기관 등록→소개 없이 가입 400→소개 넣어 가입→2번째 직원 needsIntro false·덮어쓰기 안 됨, 이력서 결제 없이 402→결제→무료 3번→402) + 헤드리스 Edge 화면 확인 후 테스트 기관·직원·발급본·결제 삭제
+
+15. 추가 요청 3 (2026-12-02) — 14·15를 한 커밋으로 반영 — 마이그레이션 0014. 홈 「승인(APPROVED)」 → 「승인」 · 서비스 소개 「왜 GreenStep인가요?」 다시 작성(통계 수치 표 제거 → 「가치는 늘고 있지만 … GreenStep의 출발점입니다」 문구) · 사회적 가치 산정에 「1365 외부 봉사는 가중치를 더하지 않습니다.」 · 희망 분야 제거 → 현재 거주 지역 · 「가까운 순」 정렬 · 마감 공고 목록·메뉴 삭제 · 기관 대시보드 승인 대기 표·신청 인원 문구 제거 + 신청자 공고별 묶음 · 관리자 홈 버튼·기관 목록 등록 버튼 삭제 · 관리자 회원 개인정보 보기/수정/삭제(기관 직원 목록 신설). 사용자에게 질문 없이 권장안으로 결정(기관 등록 = 메뉴로만, 거주 지역 = 시·도 + 시·군·구, 마감 공고 = 목록에서만 숨김). mock DB 키 `greenstep-demo-v9`. API 스모크(가까운 순 순서·마감 제외·거주 지역 필수 400·잘못된 시·도 422·관리자 직원 목록/청년 수정/삭제) + 헤드리스 Edge 확인 후 테스트 계정 삭제
 
 ## 앞으로의 방향 (다음 단계 후보)
 

@@ -8,7 +8,7 @@ import { Icon } from '../../components/Icon';
 import { Empty, ErrorBox, Loading } from '../../components/ui';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import { useToast } from '../../lib/toast';
-import { CATEGORY_META, PRICES } from '../../lib/sroi';
+import { CATEGORY_META, PRICES, RESUME_FREE_REISSUES } from '../../lib/sroi';
 import { PaymentCancelled, requestPayment } from '../../lib/payment';
 import { dateDot, num, pct, won } from '../../lib/format';
 import { FEATURED_MAX, resumeActivityKey, resumeByCategory, resumeFeatured, resumeMonths, resumeSummary } from '../../lib/resume';
@@ -416,6 +416,7 @@ function Body() {
   const notify = useToast();
   const latest = useAsync(() => api.resume.latest(), []);
   const recs = useAsync(() => api.participations.mine(), []);
+  const quota = useAsync(() => api.resume.quota(), []);
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState<string[] | null>(null); // null = 기본 선택
 
@@ -437,18 +438,22 @@ function Body() {
     else setPicked([...selected, key]);
   };
 
+  const freeLeft = quota.data?.freeLeft ?? 0;
+  const free = freeLeft > 0;
   const issue = async () => {
+    if (quota.loading) return;
     if (selected.length === 0) {
       notify('「03. 수행 업무」에 넣을 대표 활동을 1개 이상 골라 주세요.');
       return;
     }
     setBusy(true);
     try {
-      // 발급할 때마다 결제 (목업 결제 창)
-      const paymentMethod = await requestPayment('resume', '봉사 이력서 발급 1건', PRICES.resume);
+      // 결제 1번 = 발급 + 재발급 3번 무료. 무료 재발급이 남았으면 결제 창 없이 발급
+      const paymentMethod = free ? undefined : await requestPayment('resume', `봉사 이력서 발급 (재발급 ${RESUME_FREE_REISSUES}번 무료 포함)`, PRICES.resume);
       latest.setData(await api.resume.issue({ featured: selected, paymentMethod }));
       setPicked(null);
-      notify('결제가 완료되어 봉사 이력서를 발급했습니다. 확인번호가 부여되었습니다.');
+      quota.reload();
+      notify(free ? '무료 재발급으로 봉사 이력서를 새로 발급했습니다. 새 확인번호가 부여되었습니다.' : '결제가 완료되어 봉사 이력서를 발급했습니다. 확인번호가 부여되었습니다.');
     } catch (e) {
       if (!(e instanceof PaymentCancelled)) notify(errorMessage(e));
       else notify('결제를 취소했습니다.');
@@ -467,11 +472,14 @@ function Body() {
             {newer > 0 && ` · 발급 이후 새로 승인된 기록 ${newer}건 (다시 발급하면 반영)`}
             {latest.data && !latest.data.records?.length && ' · 이 발급본에는 회차별 전체 내역이 없습니다 (새로 발급하면 포함)'}
           </p>
-          <p className="text-[13px] text-muted">발급할 때마다 {won(PRICES.resume)}원이 결제됩니다. 결제 창에서 결제하면 바로 확인번호가 부여됩니다.</p>
+          <p className="text-[13px] text-muted">
+            {won(PRICES.resume)}원을 한 번 결제하면 발급하고, 그 뒤 재발급 {RESUME_FREE_REISSUES}번은 무료입니다. 무료 재발급을 다 쓰면 다시 결제합니다.
+            {latest.data && (free ? ` 무료 재발급 ${freeLeft}번 남음.` : ' 남은 무료 재발급이 없습니다.')}
+          </p>
         </div>
-        <button className="button primary" onClick={issue} disabled={busy || approved.length === 0}>
+        <button className="button primary" onClick={issue} disabled={busy || quota.loading || approved.length === 0}>
           <Icon name="file" />
-          {busy ? '결제·발급 중…' : `${latest.data ? '새로 발급' : '이력서 발급'} (${won(PRICES.resume)}원)`}
+          {busy ? (free ? '발급 중…' : '결제·발급 중…') : free ? `무료 재발급 (${freeLeft}번 남음)` : `${latest.data ? '새로 발급' : '이력서 발급'} (${won(PRICES.resume)}원)`}
         </button>
         {latest.data && (
           <button className="button" onClick={() => window.print()}>

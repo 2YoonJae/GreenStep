@@ -10,6 +10,8 @@ import { ActivityStatusBadge, BarChart, Empty, ErrorBox, Kpis, Loading, WeightBa
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import { useToast } from '../../lib/toast';
 import { onPopupMessage, openPopup } from '../../lib/popup';
+import { ApplicantGroups } from '../../components/ApplicantGroups';
+import { openPerson } from '../popup/PersonWindow';
 import { bizNo, dateDot, num, pct, won } from '../../lib/format';
 import { CATEGORY_META } from '../../lib/sroi';
 import { AccountBadge } from './AdminYouth';
@@ -37,10 +39,6 @@ function List() {
     <>
       <div className="filter-row">
         <input className="w-auto" style={{ minWidth: 320, minHeight: 44 }} type="search" placeholder="기관명 · 사업자번호 · 주소 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="기관 검색" />
-        <Link className="button primary small" to="/admin/orgs/new">
-          <Icon name="plus" small />
-          기관 등록 · 코드 키 발급
-        </Link>
       </div>
       {rows.length === 0 ? (
         <Empty title="등록된 기관이 없습니다" />
@@ -100,7 +98,7 @@ function Field({ id, label, req, help, wide, children }: { id: string; label: st
 function OrgForm({ id }: { id?: string }) {
   const navigate = useNavigate();
   const notify = useToast();
-  const [f, setF] = useState<AdminOrgInput>({ name: '', organizationType: 'WELFARE_CENTER', businessNo: '', address: '', contactEmail: '', intro: '', verificationStatus: 'APPROVED' });
+  const [f, setF] = useState<AdminOrgInput>({ name: '', organizationType: 'WELFARE_CENTER', businessNo: '', address: '', contactEmail: '', verificationStatus: 'APPROVED' });
   const [loading, setLoading] = useState(Boolean(id));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -128,7 +126,7 @@ function OrgForm({ id }: { id?: string }) {
     if (!EMAIL.test(f.contactEmail)) return setError('기관 공식 이메일 형식을 확인해 주세요.');
     setBusy(true);
     try {
-      const d = id ? await api.admin.updateOrg(id, f) : await api.admin.createOrg(f);
+      const d = id ? await api.admin.updateOrg(id, f) : await api.admin.createOrg({ ...f, intro: undefined });
       notify(id ? '기관 정보를 저장했습니다.' : `기관을 등록하고 기관 코드 키 ${d.keyCode}를 발급했습니다.`);
       navigate(`/admin/orgs/${d.org.id}`, { state: id ? undefined : { newKey: d.keyCode } });
     } catch (err) {
@@ -144,7 +142,7 @@ function OrgForm({ id }: { id?: string }) {
         <div className="alert info wide">
           <Icon name="info" small />
           <p className="flex-1 text-[14px]">
-            기관이 GreenStep에 먼저 연락해 오면 기관 정보를 확인하고 여기에서 등록합니다. 등록하면 임의의 기관 코드 키가 발급되고, 기관 직원은 이 키와 본인 정보로 가입합니다.
+            기관이 GreenStep에 먼저 연락해 오면 기관 정보를 확인하고 여기에서 등록합니다. 등록하면 임의의 기관 코드 키가 발급되고, 기관 직원은 이 키와 본인 정보로 가입합니다. 기관 소개는 첫 직원이 가입할 때 기관이 직접 입력합니다.
           </p>
         </div>
       )}
@@ -167,9 +165,11 @@ function OrgForm({ id }: { id?: string }) {
       <Field id="ao-addr" label="기관 주소" req wide>
         <input id="ao-addr" value={f.address} onChange={set('address')} placeholder="예) 서울 마포구 배움길 34" maxLength={255} />
       </Field>
-      <Field id="ao-intro" label="기관 소개" wide help="기관이 마이페이지에서 고칠 수 있습니다. ESG 경영 보고서 표지에 쓰입니다.">
-        <textarea id="ao-intro" rows={3} value={f.intro} onChange={set('intro')} maxLength={1000} />
-      </Field>
+      {id && (
+        <Field id="ao-intro" label="기관 소개" wide help="첫 직원이 가입할 때 기관이 입력하며, 기관이 마이페이지에서 고칠 수 있습니다. ESG 경영 보고서 표지에 쓰입니다.">
+          <textarea id="ao-intro" rows={3} value={f.intro ?? ''} onChange={set('intro')} maxLength={1000} />
+        </Field>
+      )}
       {id && (
         <Field id="ao-status" label="이용 상태" help="이용 중지하면 기관 직원은 공고 등록·기록 승인·보고서 기능과 새 직원 가입을 할 수 없습니다.">
           <select id="ao-status" value={f.verificationStatus} onChange={(e) => setF({ ...f, verificationStatus: e.target.value as AdminOrgInput['verificationStatus'] })}>
@@ -257,30 +257,7 @@ function Applicants({ orgId, version }: { orgId: string; version: number }) {
       </div>
       {list.loading && !list.data && <Loading />}
       {list.data && list.data.length === 0 && <Empty title="유효한 신청이 없습니다" />}
-      {list.data && list.data.length > 0 && (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>청년</th>
-              <th>활동</th>
-              <th className="num">확인 현황</th>
-              <th>마지막 활동일</th>
-              <th className="num">처리</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.data.map((a) => (
-              <tr key={a.applicationId}>
-                <td className="font-bold">{a.userName}</td>
-                <td>{a.activityTitle}</td>
-                <td className="num whitespace-nowrap">승인 {a.approvedCount}회 · {num(a.approvedHours)}시간</td>
-                <td>{a.lastDate ? dateDot(a.lastDate) : '—'}</td>
-                <td className="num"><button className="button small primary" onClick={() => open(a.applicationId)}>활동 확인</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      {list.data && list.data.length > 0 && <ApplicantGroups rows={list.data} onOpen={(a) => open(a.applicationId)} />}
     </section>
   );
 }
@@ -413,6 +390,7 @@ function Detail({ id }: { id: string }) {
                   <td className="num">
                     {m.membershipStatus === 'ACTIVE' && (
                       <div className="flex justify-end gap-2">
+                        <button className="button small" onClick={() => openPerson.member(org.id, m.id)}>보기</button>
                         {(m.accountStatus ?? 'ACTIVE') !== 'WITHDRAWN' && <button className="button small" onClick={() => openForm.member(org.id, m.id)}>수정</button>}
                         {(m.accountStatus ?? 'ACTIVE') !== 'WITHDRAWN' && (
                           <button

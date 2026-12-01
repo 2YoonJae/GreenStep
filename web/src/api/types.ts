@@ -31,6 +31,7 @@ import type {
   AdminOverview,
   AdminYouthRow,
   AdminYouthDetail,
+  AdminMemberRow,
   AdminOrgRow,
   AdminOrgDetail,
   AdminOrgInput,
@@ -44,7 +45,8 @@ export interface AdminYouthInput {
   name: string;
   email: string;
   school: string;
-  targetField: string;
+  residenceRegion: string;
+  residenceCity: string;
   newPassword?: string;
 }
 export interface AdminMemberInput {
@@ -69,7 +71,8 @@ export interface AdminMemberInput {
 /** user_profiles */
 export interface UserProfileInput {
   school: string;
-  targetField: string;
+  residenceRegion: string; // 현재 거주 시·도 (가입 때 필수)
+  residenceCity: string; // 현재 거주 시·군·구 (가입 때 필수)
   marketingConsent: boolean;
 }
 
@@ -88,6 +91,8 @@ export interface YouthSignupInput {
 export interface OrgSignupInput {
   orgKey: string;
   manager: { name: string; email: string; password: string; phone: string; department: string; position: string };
+  /** 기관 소개 — 기관에 소개가 없을 때(첫 직원)만 필수 */
+  intro?: string;
 }
 
 /** 기관이 직접 고칠 수 있는 기관 정보 (보낸 것만) — 기관명·유형·사업자번호는 관리자만 */
@@ -115,8 +120,8 @@ export interface OrgRecordInput {
 
 export interface ResumeIssueInput {
   featured?: string[];
-  /** 발급할 때마다 3,000원 목업 결제 */
-  paymentMethod: PayMethod;
+  /** 결제 1번(3,000원) = 발급 + 재발급 3번 무료. 무료 재발급이 남아 있으면 비움 */
+  paymentMethod?: PayMethod;
 }
 
 export interface MeUpdateInput {
@@ -139,7 +144,7 @@ export interface Api {
     signupYouth(input: YouthSignupInput): Promise<Session>;
     signupOrg(input: OrgSignupInput): Promise<Session>;
     /** 가입 전 기관 코드 키 확인 — 키를 가진 기관 이름 (없는 키 404 · 이용 중지 403) */
-    checkOrgKey(orgKey: string): Promise<{ orgName: string }>;
+    checkOrgKey(orgKey: string): Promise<{ orgName: string; needsIntro: boolean }>;
     /** 새로고침 시 세션 복구 (http: refresh 쿠키로 access 토큰 재발급) */
     restore(): Promise<Session | null>;
     logout(): Promise<void>;
@@ -177,6 +182,8 @@ export interface Api {
     latest(): Promise<ResumeDoc | null>;
     /** featured: 03 수행 업무에 넣을 대표 활동 키(최대 3개, lib/resume.ts resumeActivityKey) */
     issue(input: ResumeIssueInput): Promise<ResumeDoc>;
+    /** 무료 재발급 남은 횟수 (0이면 다음 발급은 결제) */
+    quota(): Promise<{ freeLeft: number; price: number }>;
   };
 
   me: {
@@ -250,6 +257,8 @@ export interface Api {
     updateOrg(orgId: string, input: AdminOrgInput): Promise<AdminOrgDetail>;
     reissueKey(orgId: string): Promise<AdminOrgDetail>;
     removeMember(memberId: string): Promise<void>;
+    /** 전체 기관 직원 목록 (탈퇴·삭제 계정 제외) — 개인정보 보기 · 수정 · 삭제 */
+    members(): Promise<AdminMemberRow[]>;
     orgSummary(orgId: string, year: number): Promise<ReportSnapshot>;
     report(reportId: string): Promise<CsrReport>;
     orgApplicants(orgId: string): Promise<OrgApplicant[]>;

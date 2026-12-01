@@ -29,7 +29,7 @@ const verifier = (p: Participation): 'ORG' | 'GREENSTEP' => (p.source === '1365'
 export function buildResumeDoc(input: {
   confirmNo: string;
   issuedAt: string;
-  user: Pick<User, 'name' | 'email' | 'school' | 'targetField'>;
+  user: Pick<User, 'name' | 'email' | 'school'>;
   records: Participation[]; // 이 청년의 모든 기록
   activities: Activity[];
   organizations: Organization[];

@@ -6,7 +6,7 @@ import type { Activity, AdminAccount, Application, CsrReport, Faq, Notice, OrgKe
 import * as seed from '../../data/seed';
 
 // v6: 공지·FAQ 관리 · 1365 관리자 확인 정보 / v5: 관리자 · 공고 심사 · 기관 직원 가입(키 1개 = 기관 1곳) · 관심 활동 · 결제 — 이전 저장분은 새로 생성
-const DB_KEY = 'greenstep-demo-v7';
+const DB_KEY = 'greenstep-demo-v9';
 const SESSION_KEY = 'greenstep-session-v1';
 
 interface Credential {

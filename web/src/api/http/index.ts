@@ -18,7 +18,7 @@ export const httpApi: Api = {
     loginAdmin: (loginId, password) => http.post<Session>(EP.auth.adminLogin, { loginId, password }).then(keep),
     signupYouth: (input) => http.post<Session>(EP.auth.youthSignup, input).then(keep),
     signupOrg: (input) => http.post<Session>(EP.auth.orgSignup, input).then(keep),
-    checkOrgKey: (orgKey) => http.post<{ orgName: string }>(EP.auth.orgKeyCheck, { orgKey }),
+    checkOrgKey: (orgKey) => http.post<{ orgName: string; needsIntro: boolean }>(EP.auth.orgKeyCheck, { orgKey }),
     restore: () =>
       http
         .post<Session>(EP.auth.refresh)
@@ -66,6 +66,7 @@ export const httpApi: Api = {
   resume: {
     latest: () => http.get(EP.me.resume),
     issue: (input) => http.post(EP.me.resume, input),
+    quota: () => http.get(EP.me.resumeQuota),
   },
 
   me: {
@@ -126,6 +127,7 @@ export const httpApi: Api = {
     updateOrg: (id, input) => http.patch(EP.admin.org(id), input),
     reissueKey: (id) => http.post(EP.admin.orgKey(id)),
     removeMember: (id) => http.del(EP.admin.member(id)),
+    members: () => http.get(EP.admin.members),
     orgSummary: (id, year) => http.get(EP.admin.orgSummary(id), { year }),
     report: (id) => http.get(EP.admin.report(id)),
     orgApplicants: (id) => http.get(EP.admin.orgApplicants(id)),

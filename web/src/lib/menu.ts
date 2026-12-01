@@ -47,7 +47,6 @@ export const MENU: MenuSection[] = [
     items: [
       { label: '전체 활동', to: '/activities' },
       { label: '마감 임박', to: '/activities?sort=deadline&closing=7' },
-      { label: '마감된 활동', to: '/activities?status=closed' },
       { label: '관심 활동', to: '/activities?saved=1' },
     ],
   },
@@ -134,6 +133,7 @@ export const MENU: MenuSection[] = [
     role: 'ADMIN',
     items: [
       { label: '기관 목록', to: '/admin/orgs' },
+      { label: '기관 직원 목록', to: '/admin/members' },
       { label: '기관 등록 · 코드 키 발급', to: '/admin/orgs/new' },
     ],
   },
