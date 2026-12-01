@@ -4,12 +4,12 @@ import type { Role } from '../data/types';
  * 메뉴 구조. 사이트를 포털로 나눕니다 (1365자원봉사포털 · 1365기부포털처럼 맨 위 탭으로 전환).
  *   Green청년 — 서비스 소개 · 봉사활동 찾기 · 봉사 이력서 · 고객지원
  *   Green기관 — 기관 대시보드 · 활동 관리 · ESG 경영 보고서 · 고객지원
- *   관리자     — 관리자 홈 · 청년 회원 · 기관 관리 · 심사 · 고객지원 관리 (관리자 로그인 후에만)
+ *   Green관리자 — 관리자 홈 · 청년 회원 · 기관 관리 · 심사 · 고객지원 관리 (관리자 로그인 후에만)
  * portals 가 빈 메뉴(마이페이지)는 상단에 보이지 않고 화면 제목 띠(SubPage)의 섹션 탭으로만 쓰입니다 (유틸바에서 진입).
  */
 export type Portal = 'YOUTH' | 'ORG' | 'ADMIN';
 
-export const PORTAL_LABEL: Record<Portal, string> = { YOUTH: 'Green청년', ORG: 'Green기관', ADMIN: '관리자' };
+export const PORTAL_LABEL: Record<Portal, string> = { YOUTH: 'Green청년', ORG: 'Green기관', ADMIN: 'Green관리자' };
 
 export interface MenuItem {
   label: string;

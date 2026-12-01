@@ -5,12 +5,14 @@
 - 기관: 기관 등록(기관 정보 입력 → 랜덤 기관 코드 키 발급) · 수정 · 키 재발급 · 직원(개인정보) 해제
          · 공고 · ESG 데이터(연도별 집계) · ESG 경영 보고서 · 신청자 활동 확인(기관 대신 승인/반려)
 - 공고 심사: 기관이 게시 요청한 공고(PENDING) 승인 → RECRUITING (가산 항목 확정) / 반려(사유)
-- 1365 활동확인서 심사: 확인서 사진을 보고 봉사 종류 · 활동 장소 · 확인 기관을 직접 적어 승인(이력서 반영) / 반려(사유)
+- 1365 활동확인서 심사: 확인서 사진을 보고 청년 제출 정보(봉사 제목 · 활동 분야 · 수요처 · 활동일 · 시간)를 고치고
+  활동 장소 · 확인 기관을 직접 적어 승인(이력서 반영) / 반려(사유)
 - 회원 계정 수정 · 삭제(탈퇴 처리 = 익명화) — 청년 · 기관 직원
 - 고객지원: 공지사항 · 자주 묻는 질문 추가 · 수정 · 삭제
 """
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -27,8 +29,8 @@ from app.deps import activity_out, member_out, org_out, parse_uuid, require_admi
 from app.routers.auth import _check_password, anonymize_user
 from app.routers.public import faq_out, notice_out
 from app.security import hash_password
-from app.domain import weight_of
-from app.records import participations_out, today_kst
+from app.domain import CATEGORY_RATE, weight_of
+from app.records import at_kst, current_rule, kst, latest_calcs, minutes_between, participations_out, today_kst
 from app.routers.org import applicants_of, decide, lock_record, record_for
 from app.routers.reports import build_snapshot, report_out
 
@@ -440,32 +442,98 @@ def external_records(status: str = "", _: m.User = Depends(require_admin), db: S
     return out
 
 
+def _apply_record_edits(db: Session, p: m.Participation, body: s.RecordReviewIn) -> None:
+    """관리자가 확인서를 보고 고친 청년 제출 정보 반영 (승인할 때만). 비운 항목은 청년이 쓴 값 그대로.
+    활동 시간·분야가 바뀌면 사회적 가치 계산 행을 새로 추가 (분야가 그대로면 제출 시점 단가 유지, 가중치 1.0)"""
+    d = p.details or m.ParticipationDetail(submitted_at=p.ended_at)
+    p.details = d
+    title = (body.title if body.title is not None else d.external_title or "").strip()
+    org_name = (body.org_name if body.org_name is not None else d.external_org_name or "").strip()
+    if not title or not org_name:
+        raise HTTPException(400, "봉사 제목과 수요처(기관명)를 입력해 주세요.")
+    old_category = d.external_category or "environment"
+    category = body.category or old_category
+    start0, end0 = kst(p.started_at), kst(p.ended_at)
+    day = body.date or start0.date()
+    if day > today_kst():
+        raise HTTPException(400, "미래 날짜의 기록은 승인할 수 없습니다.")
+    start = at_kst(day, time.fromisoformat(body.start_time) if body.start_time else start0.time())
+    end = at_kst(day, time.fromisoformat(body.end_time) if body.end_time else end0.time())
+    mins = minutes_between(start, end)
+    if not 30 <= mins <= 12 * 60:
+        raise HTTPException(400, "활동 시간은 0.5~12시간이어야 합니다.")
+
+    # 같은 청년 · 같은 날 · 같은 봉사 제목의 다른 확인서 기록(반려 제외)이 있으면 중복
+    day_start = at_kst(day, time(0, 0))
+    dup = db.scalar(
+        select(func.count()).select_from(m.Participation)
+        .join(m.ParticipationDetail, m.ParticipationDetail.participation_id == m.Participation.participation_id)
+        .where(
+            m.Participation.user_id == p.user_id, m.Participation.participation_id != p.participation_id,
+            m.Participation.activity_id.is_(None), m.Participation.status != "REJECTED",
+            m.Participation.started_at >= day_start, m.Participation.started_at < day_start + timedelta(days=1),
+            m.ParticipationDetail.external_title == title,
+        )
+    )
+    if dup:
+        raise HTTPException(409, "같은 날짜에 같은 봉사 제목의 확인서 기록이 이미 있습니다.")
+
+    old_mins = minutes_between(p.started_at, p.ended_at)
+    d.external_title, d.external_org_name, d.external_category = title, org_name, category
+    d.verified_work = None  # 이력서 [수행 내용] = 봉사 제목 (records.record_work)
+    p.started_at, p.ended_at = start, end
+    if category != old_category or mins != old_mins:
+        calc = latest_calcs(db, [p.participation_id]).get(p.participation_id)
+        rate = Decimal(CATEGORY_RATE[category]) if category != old_category or calc is None else calc.hourly_rate_snapshot
+        db.add(m.SocialValueCalculation(
+            participation_id=p.participation_id, rule_id=current_rule(db).rule_id,
+            hourly_rate_snapshot=rate, weight_snapshot=Decimal("1.00"),
+            estimated_value_krw=Decimal(round(mins / 60 * float(rate))),
+        ))
+        db.flush()
+
+
 @router.post("/participations/{participation_id}/review", response_model=s.ParticipationOut)
 def review_record(participation_id: str, body: s.RecordReviewIn, admin: m.User = Depends(require_admin), db: Session = Depends(get_db)):
-    """승인할 때 관리자가 봉사 종류 · 활동 장소 · 확인 기관을 적음 → 봉사 이력서 카드에 표시 (확인: GreenStep 확인 · 승인)"""
+    """승인할 때 관리자가 청년 제출 정보(봉사 제목 · 활동 분야 · 수요처 · 활동일 · 시간)를 고치고,
+    활동 장소 · 확인 기관을 적음 → 봉사 이력서 카드에 표시 (확인: GreenStep 확인 · 승인)"""
     reason = body.reason.strip()
     if not body.approve and not reason:
         raise HTTPException(400, "반려 사유를 입력해 주세요.")
-    work, place, org = body.work.strip(), body.place.strip(), body.org.strip()
-    if body.approve and not (work and place and org):
-        raise HTTPException(400, "봉사 종류 · 활동 장소 · 확인 기관을 모두 입력해 주세요.")
+    place, org = body.place.strip(), body.org.strip()
+    if body.approve and not (place and org):
+        raise HTTPException(400, "활동 장소 · 확인 기관을 모두 입력해 주세요.")
     p = lock_record(db, participation_id)
     if p.record_source == "GREENSTEP":
         raise HTTPException(400, "1365 확인서 기록만 여기서 처리합니다. GreenStep 공고 기록은 기관 화면에서 처리해 주세요.")
     if body.approve:
-        d = p.details or m.ParticipationDetail(submitted_at=p.ended_at)
-        p.details = d
-        d.verified_work, d.verified_place, d.verified_org = work, place, org
+        _apply_record_edits(db, p, body)
+        # 활동 장소: 청년이 적은 값을 관리자가 확인·수정 → 제출 정보와 확인 정보 모두 갱신
+        p.details.external_place = place
+        p.details.verified_place, p.details.verified_org = place, org
     return decide(db, p, body.approve, admin.user_id, "MANUAL", reason or None)
 
 
 @router.get("/participations/{participation_id}/certificate")
 def certificate(participation_id: str, _: m.User = Depends(require_admin), db: Session = Depends(get_db)):
-    """첨부한 확인서 파일 (관리자만, 비공개 저장소에서 읽음)"""
+    """첨부한 확인서 파일 — 첫 장 (예전 화면 호환). 여러 장은 /certificates/{file_id}"""
     doc = db.scalar(
         select(m.EvidenceDocument).where(m.EvidenceDocument.participation_id == parse_uuid(participation_id))
-        .order_by(m.EvidenceDocument.uploaded_at.desc()).limit(1)
+        .order_by(m.EvidenceDocument.uploaded_at, m.EvidenceDocument.document_id).limit(1)
     )
+    return _evidence_file(doc)
+
+
+@router.get("/participations/{participation_id}/certificates/{file_id}")
+def certificate_file(participation_id: str, file_id: str, _: m.User = Depends(require_admin), db: Session = Depends(get_db)):
+    """첨부한 확인서 한 장 (관리자만, 비공개 저장소에서 읽음)"""
+    doc = db.get(m.EvidenceDocument, parse_uuid(file_id))
+    if doc is not None and doc.participation_id != parse_uuid(participation_id):
+        doc = None
+    return _evidence_file(doc)
+
+
+def _evidence_file(doc: m.EvidenceDocument | None) -> FileResponse:
     if doc is None:
         raise HTTPException(404, "첨부 파일이 없습니다.")
     base = Path(settings.upload_dir).resolve()

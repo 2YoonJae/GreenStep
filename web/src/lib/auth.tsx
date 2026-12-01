@@ -17,6 +17,10 @@ interface AuthState {
   setOrg(org: Organization): void;
   setUser(user: User): void;
   setMember(member: OrgMember): void;
+  /** 다른 창에서 바뀐 회원 정보를 다시 불러옴 (새 창 저장 후) */
+  refresh(): Promise<void>;
+  /** 다른 창에서 탈퇴했을 때 이 창의 세션만 비움 */
+  clear(): void;
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -62,6 +66,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOrg: (org) => setSession((s) => (s ? { ...s, org } : s)),
       setUser: (user) => setSession((s) => (s ? { ...s, user } : s)),
       setMember: (member) => setSession((s) => (s ? { ...s, member } : s)),
+      refresh: async () => {
+        setSession(await api.auth.restore());
+      },
+      clear: () => setSession(null),
     }),
     [session, ready, wrap],
   );

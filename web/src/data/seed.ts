@@ -67,11 +67,12 @@ export const seedOrgs: Organization[] = [
 /** 기관 코드 키 — 기관마다 1개 (관리자가 기관 등록 때 발급). 앞의 3개는 서버 backend/app/seed.py DEMO_ORG_KEYS 와 같은 값 */
 export const seedOrgKeys: OrgKey[] = [
   ['GS-DEMO-0001', 'o1'], ['GS-DEMO-0002', 'o2'], ['GS-DEMO-0003', 'o3'], ['GS-7KQ2-NB4D', 'o4'], ['GS-M3XP-H8RT', 'o5'], ['GS-Q9WE-5ZLC', 'o6'],
-].map(([keyCode, organizationId]) => ({ keyCode, organizationId, issuedAt: T0, usedAt: ['o1', 'o2'].includes(organizationId) ? T0 : null }));
+].map(([keyCode, organizationId]) => ({ keyCode, organizationId, issuedAt: T0, usedAt: ['o1', 'o2', 'o3'].includes(organizationId) ? T0 : null }));
 
 export const seedMembers: OrgMember[] = [
   { id: 'm1', userId: 'mu1', organizationId: 'o1', email: 'org@demo.kr', name: '한지민', role: 'OWNER', membershipStatus: 'ACTIVE', joinedAt: T0, phone: '010-0000-0000', department: '지역복지팀', position: '팀장' },
-  { id: 'm2', userId: 'mu2', organizationId: 'o2', email: 'mapo@demo.kr', name: '오세훈', role: 'OWNER', membershipStatus: 'ACTIVE', joinedAt: T0, phone: '010-0000-0001', department: '교육사업팀', position: '매니저' },
+  { id: 'm2', userId: 'mu2', organizationId: 'o2', email: 'mapo@demo.kr', name: '이수빈', role: 'OWNER', membershipStatus: 'ACTIVE', joinedAt: T0, phone: '010-0000-0001', department: '교육사업팀', position: '매니저' },
+  { id: 'm3', userId: 'mu3', organizationId: 'o3', email: 'eco@demo.kr', name: '정다은', role: 'OWNER', membershipStatus: 'ACTIVE', joinedAt: T0, phone: '010-0000-0002', department: '활동지원팀', position: '간사' },
 ];
 
 /* ───────── 활동 ───────── */

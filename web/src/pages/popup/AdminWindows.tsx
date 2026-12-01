@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../../api';
-import type { WeightFlags } from '../../data/types';
+import type { Category, WeightFlags } from '../../data/types';
 import { PopupShell } from '../../components/PopupShell';
 import { ErrorBox, Loading, RecordStatus, weightFlagText } from '../../components/ui';
 import { ReportDocument } from '../../components/ReportDocument';
@@ -11,8 +11,8 @@ import { useToast } from '../../lib/toast';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import { closePopup, notifyOpener } from '../../lib/popup';
 import { judgeDifficulty } from '../../lib/difficulty';
-import { CATEGORY_META, rateOf, socialValue, WEIGHT_RULES, weightOf } from '../../lib/sroi';
-import { dateDot, period, won } from '../../lib/format';
+import { CATEGORIES, CATEGORY_META, hoursBetween, rateOf, socialValue, WEIGHT_RULES, weightOf } from '../../lib/sroi';
+import { dateDot, period, today, won } from '../../lib/format';
 
 /** 관리자 전용 새 창 공통 — 관리자로 로그인한 창에서만 */
 function AdminOnly({ children }: { children: ReactNode }) {
@@ -129,12 +129,12 @@ export function ActivityReviewWindow() {
 
 /* ───────── 1365 확인서 검증 (/popup/admin/record/:id) ───────── */
 
-function Certificate({ id, name }: { id: string; name: string | null }) {
+function Certificate({ id, fileId, name }: { id: string; fileId?: string; name: string | null }) {
   const [state, setState] = useState<{ url: string; type: string } | 'none' | 'loading' | string>('loading');
   useEffect(() => {
     let url = '';
     api.admin
-      .certificate(id)
+      .certificate(id, fileId)
       .then((b) => {
         if (!b) return setState('none');
         url = URL.createObjectURL(b);
@@ -144,9 +144,9 @@ function Certificate({ id, name }: { id: string; name: string | null }) {
     return () => {
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id]);
+  }, [id, fileId]);
   if (state === 'loading') return <Loading />;
-  if (state === 'none') return <p className="rounded-lg bg-surface p-4 text-[14px] text-muted">목업 모드에서는 파일을 저장하지 않습니다. 첨부 파일명: {name ?? '없음'}</p>;
+  if (state === 'none') return <p className="rounded-lg bg-surface p-4 text-[14px] text-muted">목업 모드에서는 파일을 저장하지 않습니다.</p>;
   if (typeof state === 'string') return <ErrorBox message={state} />;
   return (
     <div>
@@ -155,16 +155,18 @@ function Certificate({ id, name }: { id: string; name: string | null }) {
       ) : (
         <iframe title="1365 활동확인서" src={state.url} style={{ width: '100%', height: 520, border: '1px solid var(--line)' }} />
       )}
-      <a className="text-button mt-2 inline-block text-hover underline" href={state.url} download={name ?? 'certificate'}>파일 내려받기</a>
+      <a className="text-button mt-2 inline-block text-hover underline" href={state.url} download={name ?? 'certificate'}>{name ? `${name} 내려받기` : '파일 내려받기'}</a>
     </div>
   );
 }
+
+type RecordForm = { title: string; category: Category; orgName: string; date: string; startTime: string; endTime: string; place: string; org: string };
 
 function RecordReview({ id, onBusy, onPending }: { id: string; onBusy: (b: boolean) => void; onPending: (p: boolean) => void }) {
   const notify = useToast();
   const list = useAsync(() => api.admin.externalRecords(''), [id]);
   const [reason, setReason] = useState('');
-  const [info, setInfo] = useState<{ work: string; place: string; org: string } | null>(null);
+  const [info, setInfo] = useState<RecordForm | null>(null);
   const p = list.data?.find((x) => x.id === id);
   useEffect(() => onPending(p?.status === 'EXTERNAL_PENDING'), [p?.status, onPending]);
 
@@ -172,13 +174,26 @@ function RecordReview({ id, onBusy, onPending }: { id: string; onBusy: (b: boole
   if (list.error) return <ErrorBox message={list.error} onRetry={list.reload} />;
   if (!p) return <ErrorBox message="기록을 찾을 수 없습니다." />;
 
-  // 이력서에 들어갈 정보 — 관리자가 확인서를 보고 직접 적음 (기본값: 청년이 입력한 수요처)
-  const v = info ?? { work: p.verifiedWork ?? '', place: p.verifiedPlace ?? '', org: p.verifiedOrg ?? p.orgName };
-  const setV = (k: keyof typeof v) => (e: { target: { value: string } }) => setInfo({ ...v, [k]: e.target.value });
+  // 청년이 제출한 정보로 채워 시작 → 관리자가 확인서를 보고 고침. 활동 장소 기본값 = 청년이 적은 장소, 확인 기관 기본값 = 수요처
+  const v: RecordForm = info ?? {
+    title: p.activityTitle, category: p.category, orgName: p.orgName, date: p.date, startTime: p.startTime, endTime: p.endTime,
+    place: p.verifiedPlace || p.place || '', org: p.verifiedOrg ?? p.orgName,
+  };
+  const files = p.certificates ?? [];
+  const setV = (k: keyof RecordForm) => (e: { target: { value: string } }) => setInfo({ ...v, [k]: e.target.value });
+  const pending = p.status === 'EXTERNAL_PENDING';
+  // 분야가 바뀌면 새 분야 단가, 그대로면 제출 시점 단가 (가중치 1.0)
+  const rate = v.category === p.category ? p.rateSnapshot : rateOf(v.category);
+  const hours = hoursBetween(v.startTime, v.endTime);
 
   const submit = async (approve: boolean) => {
     if (!approve && !reason.trim()) return notify('반려 사유를 입력해 주세요.');
-    if (approve && !(v.work.trim() && v.place.trim() && v.org.trim())) return notify('봉사 종류 · 활동 장소 · 확인 기관을 모두 입력해 주세요.');
+    if (approve) {
+      if (!(v.title.trim() && v.orgName.trim())) return notify('봉사 제목과 수요처(기관명)를 입력해 주세요.');
+      if (!(v.place.trim() && v.org.trim())) return notify('활동 장소 · 확인 기관을 모두 입력해 주세요.');
+      if (!v.date || v.date > today()) return notify('활동일을 확인해 주세요. 미래 날짜는 승인할 수 없습니다.');
+      if (hours <= 0 || hours > 12) return notify('활동 시간은 0.5~12시간이어야 합니다.');
+    }
     onBusy(true);
     try {
       await api.admin.reviewRecord(p.id, { approve, reason, ...v });
@@ -201,36 +216,61 @@ function RecordReview({ id, onBusy, onPending }: { id: string; onBusy: (b: boole
     >
       <dl className="detail-list" style={{ marginTop: 0 }}>
         <div><dt>제출자</dt><dd>{p.userName}</dd></div>
-        <div><dt>활동명</dt><dd>{p.activityTitle}</dd></div>
-        <div><dt>수요처(기관)</dt><dd>{p.orgName}</dd></div>
-        <div><dt>분야</dt><dd>{CATEGORY_META[p.category].label} · 단가 {won(p.rateSnapshot)}원</dd></div>
-        <div><dt>활동일 · 시간</dt><dd>{dateDot(p.date)} {p.startTime}~{p.endTime} (인정 {p.hours}시간 · {won(p.valueKrw)}원)</dd></div>
+        {!pending && (
+          <>
+            <div><dt>봉사 제목</dt><dd>{p.activityTitle}</dd></div>
+            <div><dt>활동 분야</dt><dd>{CATEGORY_META[p.category].label} · 단가 {won(p.rateSnapshot)}원</dd></div>
+            <div><dt>수요처(기관)</dt><dd>{p.orgName}</dd></div>
+            {p.status !== 'APPROVED' && <div><dt>활동 장소</dt><dd>{p.place || '—'}</dd></div>}
+            <div><dt>활동일 · 시간</dt><dd>{dateDot(p.date)} {p.startTime}~{p.endTime} (인정 {p.hours}시간 · {won(p.valueKrw)}원)</dd></div>
+          </>
+        )}
         <div><dt>제출일</dt><dd>{dateDot(p.submittedAt)}</dd></div>
         <div><dt>상태</dt><dd><RecordStatus status={p.status} />{p.rejectReason && <span className="ml-2 text-danger">{p.rejectReason}</span>}</dd></div>
         {p.status === 'APPROVED' && (
           <>
-            <div><dt>봉사 종류</dt><dd>{p.verifiedWork || '—'}</dd></div>
+            {p.verifiedWork && <div><dt>봉사 종류</dt><dd>{p.verifiedWork}</dd></div>}
             <div><dt>활동 장소</dt><dd>{p.verifiedPlace || '—'}</dd></div>
             <div><dt>확인 기관</dt><dd>{p.verifiedOrg || '—'} · GreenStep 확인 · 승인</dd></div>
           </>
         )}
       </dl>
       <section>
-        <p className="mb-2 font-bold">첨부한 1365 활동확인서</p>
-        <Certificate id={p.id} name={p.certificateName} />
+        <p className="mb-2 font-bold">첨부한 1365 활동확인서{files.length > 1 && ` (${files.length}장)`}</p>
+        {files.length === 0 ? (
+          <Certificate id={p.id} name={p.certificateName} />
+        ) : (
+          <div className="flex flex-col gap-5">
+            {files.map((f, i) => (
+              <div key={f.id}>
+                <p className="mb-1 text-[14px] text-muted">{i + 1}. {f.name}</p>
+                <Certificate id={p.id} fileId={api.mode === 'http' ? f.id : undefined} name={f.name} />
+              </div>
+            ))}
+          </div>
+        )}
       </section>
-      {p.status === 'EXTERNAL_PENDING' && (
+      {pending && (
         <section className="panel" style={{ padding: '16px 20px' }}>
           <p className="font-bold">봉사 이력서에 들어갈 정보</p>
-          <p className="mt-1 text-[13px] text-muted">확인서를 보고 직접 적어 주세요. 승인하면 이력서 카드에 그대로 표시되고, 확인 주체는 「GreenStep 확인 · 승인」으로 나옵니다.</p>
+          <p className="mt-1 text-[13px] text-muted">청년이 제출한 값으로 채워져 있습니다. 확인서와 다르면 고쳐 주세요. 승인하면 이력서 카드에 그대로 표시되고, 확인 주체는 「GreenStep 확인 · 승인」으로 나옵니다.</p>
           <div className="mt-3 flex flex-col gap-3">
             <div className="field">
-              <label htmlFor="rr-work">봉사 종류<span className="req">*</span></label>
-              <input id="rr-work" maxLength={200} value={v.work} onChange={setV('work')} placeholder="예) 어르신 점심 배식 보조, 식당 정리" />
+              <label htmlFor="rr-title">봉사 제목<span className="req">*</span></label>
+              <input id="rr-title" maxLength={255} value={v.title} onChange={setV('title')} placeholder="예) 어르신 점심 배식 보조" />
+            </div>
+            <div className="field">
+              <label htmlFor="rr-cat">활동 분야<span className="req">*</span></label>
+              <select id="rr-cat" value={v.category} onChange={setV('category')}>
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>{CATEGORY_META[c].label}</option>
+                ))}
+              </select>
             </div>
             <div className="field">
               <label htmlFor="rr-place">활동 장소<span className="req">*</span></label>
               <input id="rr-place" maxLength={255} value={v.place} onChange={setV('place')} placeholder="예) 서울 강동구 ○○노인종합복지관 식당" />
+              <p className="help">청년이 적은 장소: {p.place || '없음(예전 제출)'} — 확인서와 다르면 고쳐 주세요.</p>
             </div>
             <div className="field">
               <label htmlFor="rr-org">확인 기관<span className="req">*</span></label>
@@ -239,7 +279,37 @@ function RecordReview({ id, onBusy, onPending }: { id: string; onBusy: (b: boole
           </div>
         </section>
       )}
-      {p.status === 'EXTERNAL_PENDING' && (
+      {pending && (
+        <section className="panel" style={{ padding: '16px 20px' }}>
+          <p className="font-bold">청년이 제출한 활동 정보</p>
+          <p className="mt-1 text-[13px] text-muted">확인서의 수요처 · 활동일 · 시간과 다르면 고쳐 주세요. 승인할 때 고친 값으로 저장되고 인정 시간 · 사회적 가치도 다시 계산됩니다.</p>
+          <div className="mt-3 flex flex-col gap-3">
+            <div className="field">
+              <label htmlFor="rr-orgname">수요처(기관명)<span className="req">*</span></label>
+              <input id="rr-orgname" maxLength={200} value={v.orgName} onChange={setV('orgName')} />
+            </div>
+            <div className="grid gap-3" style={{ gridTemplateColumns: '1.4fr 1fr 1fr' }}>
+              <div className="field">
+                <label htmlFor="rr-date">활동일<span className="req">*</span></label>
+                <input id="rr-date" type="date" max={today()} value={v.date} onChange={setV('date')} />
+              </div>
+              <div className="field">
+                <label htmlFor="rr-start">시작<span className="req">*</span></label>
+                <input id="rr-start" type="time" step={1800} value={v.startTime} onChange={setV('startTime')} />
+              </div>
+              <div className="field">
+                <label htmlFor="rr-end">종료<span className="req">*</span></label>
+                <input id="rr-end" type="time" step={1800} value={v.endTime} onChange={setV('endTime')} />
+              </div>
+            </div>
+            <p className="text-[14px]">
+              인정 <strong>{hours}시간</strong> × 단가 {won(rate)}원 = <strong className="text-hover">{won(socialValue(hours, rate, 1))}원</strong>
+              {hours <= 0 || hours > 12 ? <span className="ml-2 text-danger">활동 시간은 0.5~12시간이어야 합니다.</span> : null}
+            </p>
+          </div>
+        </section>
+      )}
+      {pending && (
         <div className="field">
           <label htmlFor="rr-reason">반려 사유 (반려할 때만 · 청년에게 표시됩니다)</label>
           <textarea id="rr-reason" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="예) 확인서의 활동 시간과 입력한 시간이 다릅니다." />

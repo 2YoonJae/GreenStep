@@ -18,6 +18,7 @@ export const httpApi: Api = {
     loginAdmin: (loginId, password) => http.post<Session>(EP.auth.adminLogin, { loginId, password }).then(keep),
     signupYouth: (input) => http.post<Session>(EP.auth.youthSignup, input).then(keep),
     signupOrg: (input) => http.post<Session>(EP.auth.orgSignup, input).then(keep),
+    checkOrgKey: (orgKey) => http.post<{ orgName: string }>(EP.auth.orgKeyCheck, { orgKey }),
     restore: () =>
       http
         .post<Session>(EP.auth.refresh)
@@ -54,10 +55,10 @@ export const httpApi: Api = {
   participations: {
     mine: () => http.get(EP.me.participations),
     submit: (input) => http.post(EP.me.participations, input),
-    submitExternal: ({ certificate, ...rest }) => {
+    submitExternal: ({ certificates, ...rest }) => {
       const form = new FormData();
       Object.entries(rest).forEach(([k, v]) => form.append(k, String(v)));
-      if (certificate) form.append('certificate', certificate);
+      certificates.forEach((f) => form.append('certificates', f));
       return http.form(EP.me.external, form);
     },
   },
@@ -133,7 +134,7 @@ export const httpApi: Api = {
     reviewActivity: (id, input) => http.post(EP.admin.activityReview(id), input),
     externalRecords: (status) => http.get(EP.admin.external, { status }),
     reviewRecord: (id, input) => http.post(EP.admin.recordReview(id), input),
-    certificate: (id) => blob(EP.admin.certificate(id)),
+    certificate: (id, fileId) => blob(fileId ? EP.admin.certificateFile(id, fileId) : EP.admin.certificate(id)),
     updateYouth: (id, input) => http.patch(EP.admin.youthEdit(id), input),
     updateMember: (id, input) => http.patch(EP.admin.member(id), input),
     deleteUser: (id) => http.del(EP.admin.user(id)),

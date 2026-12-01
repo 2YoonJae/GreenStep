@@ -73,19 +73,21 @@ def record_org(p: m.Participation) -> str:
 
 
 def record_place(p: m.Participation) -> str:
-    """활동 장소 — 공고 주소, 1365 기록은 관리자가 적은 장소"""
+    """활동 장소 — 공고 주소, 1365 기록은 관리자가 확인한 장소 (없으면 청년이 적은 장소)"""
     if p.activity:
         return p.activity.address or p.activity.region_name or ""
-    return (p.details.verified_place if p.details else None) or ""
+    d = p.details
+    return ((d.verified_place or d.external_place) if d else None) or ""
 
 
 def record_work(p: m.Participation) -> str:
-    """수행 내용 — 공고의 대상·업무, 1365 기록은 관리자가 적은 봉사 종류"""
+    """수행 내용 — 공고의 대상·업무, 1365 기록은 봉사 제목 (예전 승인분은 관리자가 적은 봉사 종류)"""
     a = p.activity
     if a:
         d = a.details
         return f"대상: {d.target_group or '—'} · 업무: {d.tasks or '—'}" if d and (d.target_group or d.tasks) else (a.description or "")
-    return (p.details.verified_work if p.details else None) or ""
+    d = p.details
+    return ((d.verified_work or d.external_title) if d else None) or ""
 
 
 def record_category(p: m.Participation) -> str:
@@ -115,7 +117,29 @@ def submitted_at(p: m.Participation, calc: m.SocialValueCalculation | None) -> d
     return calc.calculated_at if calc else p.ended_at
 
 
-def participation_out(p: m.Participation, calc: m.SocialValueCalculation | None) -> s.ParticipationOut:
+def evidence_of(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, list[m.EvidenceDocument]]:
+    """기록별 첨부 확인서 (올린 순서)"""
+    out: dict[uuid.UUID, list[m.EvidenceDocument]] = {}
+    if not ids:
+        return out
+    rows = db.scalars(
+        select(m.EvidenceDocument).where(m.EvidenceDocument.participation_id.in_(ids))
+        .order_by(m.EvidenceDocument.uploaded_at, m.EvidenceDocument.document_id)
+    )
+    for doc in rows:
+        out.setdefault(doc.participation_id, []).append(doc)
+    return out
+
+
+def _certificates(d: m.ParticipationDetail | None, docs: list[m.EvidenceDocument]) -> list[s.CertificateOut]:
+    # 예전 기록(0012 전)은 파일명이 participation_details.certificate_name 에만 있음
+    return [
+        s.CertificateOut(id=str(doc.document_id), name=doc.original_name or (d.certificate_name if d and i == 0 else None) or f"확인서 {i + 1}")
+        for i, doc in enumerate(docs)
+    ]
+
+
+def participation_out(p: m.Participation, calc: m.SocialValueCalculation | None, docs: list[m.EvidenceDocument] | None = None) -> s.ParticipationOut:
     a = p.activity
     d = p.details
     rate, weight, value = snapshot(p, calc)
@@ -133,6 +157,8 @@ def participation_out(p: m.Participation, calc: m.SocialValueCalculation | None)
         status=ui_status(p),
         note=d.note if d else "",
         certificate_name=d.certificate_name if d else None,
+        certificates=_certificates(d, docs or []),
+        place=d.external_place if d else None,
         reject_reason=d.reject_reason if d else None,
         submitted_at=submitted_at(p, calc),
         reviewed_at=(d.reviewed_at if d and d.reviewed_at else p.approved_at),
@@ -141,8 +167,10 @@ def participation_out(p: m.Participation, calc: m.SocialValueCalculation | None)
 
 
 def participations_out(db: Session, rows: list[m.Participation]) -> list[s.ParticipationOut]:
-    calcs = latest_calcs(db, [p.participation_id for p in rows])
-    return [participation_out(p, calcs.get(p.participation_id)) for p in rows]
+    ids = [p.participation_id for p in rows]
+    calcs = latest_calcs(db, ids)
+    docs = evidence_of(db, [p.participation_id for p in rows if p.record_source != "GREENSTEP"])
+    return [participation_out(p, calcs.get(p.participation_id), docs.get(p.participation_id)) for p in rows]
 
 
 # ───────── GreenStep 공고 기록 만들기 (청년 제출 · 기관 직접 확인 공통) ─────────

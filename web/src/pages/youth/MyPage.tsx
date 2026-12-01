@@ -1,39 +1,40 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { SubPage } from '../../components/SubPage';
 import { RequireRole } from '../../components/Guards';
-import { Dialog } from '../../components/Dialog';
+import { openForm } from '../popup/FormWindows';
+import { onPopupMessage } from '../../lib/popup';
 import { AccountSecurity } from '../../components/AccountSecurity';
-import { Empty, ErrorBox, Kpis, Loading, RecordStatus } from '../../components/ui';
+import { Empty, ErrorBox, Kpis, Loading } from '../../components/ui';
+import { RecordStatusButton, RecordTitleButton } from '../popup/RecordWindow';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../../lib/toast';
 import { sumHours, sumValue } from '../../lib/aggregate';
 import { dateDot, daysUntil, num, period, won } from '../../lib/format';
-import { TARGET_FIELDS } from '../../data/types';
 
 function Body() {
-  const { session, setUser } = useAuth();
+  const { session, refresh } = useAuth();
   const notify = useToast();
   const user = session!.user!;
   const apps = useAsync(() => api.applications.mine(), []);
   const recs = useAsync(() => api.participations.mine(), []);
   const saved = useAsync(() => api.saved.list(), []);
-  const [edit, setEdit] = useState(false);
-  const [form, setForm] = useState({ name: user.name, school: user.school, targetField: user.targetField });
 
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      // users.name + user_profiles
-      setUser(await api.me.update({ name: form.name, profile: { school: form.school, targetField: form.targetField, marketingConsent: user.marketingConsent } }));
-      notify('프로필을 저장했습니다.');
-      setEdit(false);
-    } catch (err) {
-      notify(errorMessage(err));
-    }
-  };
+  // 회원정보 수정은 새 창(/popup/me/profile) — 저장하면 세션을 다시 불러옴
+  useEffect(
+    () =>
+      onPopupMessage((msg) => {
+        if (msg.type === 'greenstep:saved' && msg.target === 'profile') {
+          refresh();
+          notify(msg.message);
+        }
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   const cancel = async (activityId: string) => {
     if (!confirm('이 활동 신청을 취소할까요?')) return;
     try {
@@ -58,7 +59,7 @@ function Body() {
             {user.school || '학교 미입력'} · 희망 분야 {user.targetField} · {user.email}
           </p>
         </div>
-        <button className="button small" onClick={() => setEdit(true)}>회원정보 수정</button>
+        <button className="button small" onClick={() => openForm.profile()}>회원정보 수정</button>
         <Link className="button primary small" to="/me/resume">봉사 이력서 발급</Link>
       </div>
 
@@ -142,10 +143,10 @@ function Body() {
               {list.slice(0, 5).map((p) => (
                 <tr key={p.id}>
                   <td>{dateDot(p.date)}</td>
-                  <td>{p.activityTitle}<span className="ml-2 text-[13px] text-muted">{p.orgName}</span></td>
+                  <td><RecordTitleButton p={p} /><span className="ml-2 text-[13px] text-muted">{p.orgName}</span></td>
                   <td className="num">{p.hours}h</td>
                   <td className="num">{won(p.valueKrw)}원</td>
-                  <td><RecordStatus status={p.status} /></td>
+                  <td><RecordStatusButton p={p} /></td>
                 </tr>
               ))}
             </tbody>
@@ -189,36 +190,6 @@ function Body() {
 
       <AccountSecurity withdrawNote="탈퇴하면 진행 중인 활동 신청이 취소되고 관심 활동이 삭제됩니다." />
 
-      <Dialog
-        open={edit}
-        title="회원정보 수정"
-        onClose={() => setEdit(false)}
-        actions={
-          <>
-            <button className="button" onClick={() => setEdit(false)}>취소</button>
-            <button className="button primary" form="profile-form">저장</button>
-          </>
-        }
-      >
-        <form id="profile-form" className="flex flex-col gap-4" onSubmit={save}>
-          <div className="field">
-            <label htmlFor="p-name">이름</label>
-            <input id="p-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-          </div>
-          <div className="field">
-            <label htmlFor="p-school">학교 · 전공</label>
-            <input id="p-school" value={form.school} onChange={(e) => setForm({ ...form, school: e.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor="p-target">희망 분야</label>
-            <select id="p-target" value={form.targetField} onChange={(e) => setForm({ ...form, targetField: e.target.value })}>
-              {TARGET_FIELDS.map((d) => (
-                <option key={d}>{d}</option>
-              ))}
-            </select>
-          </div>
-        </form>
-      </Dialog>
     </div>
   );
 }

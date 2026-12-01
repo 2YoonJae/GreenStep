@@ -156,6 +156,7 @@ class ParticipationDetail(Base):
     external_org_name: Mapped[str | None] = mapped_column(String(200))
     external_category: Mapped[str | None] = mapped_column(String(100))
     certificate_name: Mapped[str | None] = mapped_column(String(255))
+    external_place: Mapped[str | None] = mapped_column(String(255))  # 청년이 적은 활동 장소 (0012)
     # 관리자가 1365 확인서를 승인하며 직접 적는 정보 (0011) → 봉사 이력서 카드에 표시
     verified_work: Mapped[str | None] = mapped_column(String(200))
     verified_place: Mapped[str | None] = mapped_column(String(255))
@@ -172,6 +173,7 @@ class EvidenceDocument(Base):
     participation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("participations.participation_id"))
     document_type: Mapped[str] = mapped_column(String(50))
     private_storage_key: Mapped[str] = mapped_column(Text)
+    original_name: Mapped[str | None] = mapped_column(String(255))  # 화면 표시용 원래 파일명 (0012)
     uploaded_at: Mapped[datetime] = _now()
 
 

@@ -6,7 +6,7 @@
 - 기록 제출: 신청한 활동만, 활동 기간 안 · 오늘 이전 날짜, 0.5~12시간(0.5시간 단위 내림), 같은 날짜 중복 불가
   → 상태 PENDING(승인 대기). 단가 × 공고 가중치를 이 시점 스냅샷으로 social_value_calculations 에 고정
 - 승인·반려는 기관 API (routers/org.py)
-- 1365 활동확인서 기록: 확인서 사진(JPG·PNG, 5MB) 첨부 → PENDING(화면: 검증 대기). 웹 화면은 이 방식만 제출
+- 1365 활동확인서 기록: 활동 장소 + 확인서 사진(JPG·PNG, 한 장 5MB, 최대 5장) 첨부 → PENDING(화면: 검증 대기). 웹 화면은 이 방식만 제출
   GreenStep 관리자가 확인서를 보고 승인/반려 (routers/admin.py) → 승인되면 이력서에 반영 (기관 집계에는 없음)
 - 관심 활동: saved_activities (청년 계정별)
 
@@ -170,7 +170,8 @@ def submit_participation(body: s.ParticipationIn, user: m.User = Depends(require
 
 # ───────── 1365 활동확인서 기록 ─────────
 
-MAX_CERT_BYTES = 5 * 1024 * 1024
+MAX_CERT_BYTES = 5 * 1024 * 1024  # 한 장당
+MAX_CERT_FILES = 5  # 한 기록에 첨부할 수 있는 확인서 수 (web RecordNew.tsx MAX_FILES)
 # 확장자 → 파일 앞부분 시그니처 (확장자만 바꾼 파일은 거부)
 # 사진 형식만 (2026-12-01 사용자 지시 — PDF 제외)
 CERT_TYPES = {".png": (b"\x89PNG\r\n\x1a\n",), ".jpg": (b"\xff\xd8\xff",), ".jpeg": (b"\xff\xd8\xff",)}
@@ -183,23 +184,41 @@ def _clean_filename(name: str) -> str:
     return base[:255] or "certificate"
 
 
+async def _read_certificate(f: UploadFile) -> tuple[str, str, bytes]:
+    """확인서 한 장 검사: 형식(JPG·PNG) · 5MB 이하 · 내용 시그니처 → (원래 파일명, 확장자, 내용)"""
+    original = _clean_filename(f.filename or "")
+    ext = ("." + original.rsplit(".", 1)[-1].lower()) if "." in original else ""
+    if ext not in CERT_TYPES:
+        raise HTTPException(400, f"활동확인서는 사진 파일(JPG·PNG)만 첨부할 수 있습니다. ({original})")
+    data = await f.read(MAX_CERT_BYTES + 1)
+    if len(data) > MAX_CERT_BYTES:
+        raise HTTPException(400, f"첨부 파일은 한 장당 5MB 이하만 가능합니다. ({original})")
+    if not any(data.startswith(sig) for sig in CERT_TYPES[ext]):
+        raise HTTPException(400, f"파일 내용이 JPG·PNG 사진 형식이 아닙니다. 확인서 사진을 다시 확인해 주세요. ({original})")
+    return original, ext, data
+
+
 @router.post("/me/participations/external", response_model=s.ParticipationOut, status_code=201)
 async def submit_external(
     activity_title: str = Form(alias="activityTitle", max_length=255),
     org_name: str = Form(alias="orgName", max_length=200),
+    place: str = Form("", max_length=255),
     category: s.Category = Form(),
     day: date = Form(alias="date"),
     start_time: str = Form(alias="startTime", pattern=s.HHMM),
     end_time: str = Form(alias="endTime", pattern=s.HHMM),
-    certificate: UploadFile | None = File(None),
+    certificates: list[UploadFile] | None = File(None),
+    certificate: UploadFile | None = File(None),  # 예전 클라이언트(한 장) 호환
     user: m.User = Depends(require_youth),
     db: Session = Depends(get_db),
 ):
-    """1365 등 외부 봉사 → 확인서 첨부 기록. 우리 공고가 없으므로 activity_id NULL, 활동 정보는 participation_details.
-    상태는 PENDING(화면: 검증 대기). 검증 주체가 정해지기 전까지 이력서·집계에는 반영되지 않음. 가중치 1.0"""
-    title, org = activity_title.strip(), org_name.strip()
+    """1365 등 외부 봉사 → 확인서(여러 장) 첨부 기록. 우리 공고가 없으므로 activity_id NULL, 활동 정보는 participation_details.
+    상태는 PENDING(화면: 검증 대기). 관리자가 검증하기 전까지 이력서·집계에는 반영되지 않음. 가중치 1.0"""
+    title, org, place = activity_title.strip(), org_name.strip(), place.strip()
     if not title or not org:
         raise HTTPException(400, "활동명과 기관명을 입력해 주세요.")
+    if not place:
+        raise HTTPException(400, "활동 장소를 입력해 주세요.")
     if day > today_kst():
         raise HTTPException(400, "미래 날짜의 기록은 제출할 수 없습니다.")
     start = at_kst(day, time.fromisoformat(start_time))
@@ -208,18 +227,12 @@ async def submit_external(
     if not 30 <= mins <= 12 * 60:
         raise HTTPException(400, "활동 시간은 0.5~12시간이어야 합니다.")
 
-    # 확인서 검사: 형식(PDF·JPG·PNG) · 5MB 이하 · 내용 시그니처
-    if certificate is None or not certificate.filename:
+    uploads = [f for f in [*(certificates or []), *([certificate] if certificate else [])] if f is not None and f.filename]
+    if not uploads:
         raise HTTPException(400, "1365 활동확인서를 첨부해 주세요.")
-    original = _clean_filename(certificate.filename)
-    ext = ("." + original.rsplit(".", 1)[-1].lower()) if "." in original else ""
-    if ext not in CERT_TYPES:
-        raise HTTPException(400, "활동확인서는 사진 파일(JPG·PNG)만 첨부할 수 있습니다.")
-    data = await certificate.read(MAX_CERT_BYTES + 1)
-    if len(data) > MAX_CERT_BYTES:
-        raise HTTPException(400, "첨부 파일은 5MB 이하만 가능합니다.")
-    if not any(data.startswith(sig) for sig in CERT_TYPES[ext]):
-        raise HTTPException(400, "파일 내용이 JPG·PNG 사진 형식이 아닙니다. 확인서 사진을 다시 확인해 주세요.")
+    if len(uploads) > MAX_CERT_FILES:
+        raise HTTPException(400, f"활동확인서는 최대 {MAX_CERT_FILES}장까지 첨부할 수 있습니다.")
+    files = [await _read_certificate(f) for f in uploads]
 
     # 같은 날 같은 활동명으로 반려되지 않은 확인서 기록이 있으면 중복
     day_start = at_kst(day, time(0, 0))
@@ -240,21 +253,27 @@ async def submit_external(
         verification_method="OFFICIAL_SITE", verification_status="PENDING",
     )
     p.details = m.ParticipationDetail(
-        note="", external_title=title, external_org_name=org, external_category=category, certificate_name=original,
+        note="", external_title=title, external_org_name=org, external_category=category, external_place=place,
+        certificate_name=files[0][0],
     )
     db.add(p)
     db.flush()
 
-    # 파일은 비공개 저장소에 임의 이름으로 저장 (원래 파일명은 경로에 쓰지 않음). DB 에는 상대 경로만
-    key = f"evidence/{p.participation_id}/{uuid.uuid4().hex}{ext}"
-    path = Path(settings.upload_dir) / key
+    # 파일은 비공개 저장소에 임의 이름으로 저장 (원래 파일명은 경로에 쓰지 않음). DB 에는 상대 경로 + 표시용 원래 이름
+    written: list[Path] = []
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        for original, ext, data in files:
+            key = f"evidence/{p.participation_id}/{uuid.uuid4().hex}{ext}"
+            path = Path(settings.upload_dir) / key
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            written.append(path)
+            db.add(m.EvidenceDocument(participation_id=p.participation_id, document_type="1365_CERT", private_storage_key=key, original_name=original))
     except OSError:
         db.rollback()
+        for path in written:
+            path.unlink(missing_ok=True)
         raise HTTPException(500, "확인서를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.") from None
-    db.add(m.EvidenceDocument(participation_id=p.participation_id, document_type="1365_CERT", private_storage_key=key))
     # 제출 시점 스냅샷: 분야 단가 × 1.0 (외부 활동은 가중치 미적용)
     rate = CATEGORY_RATE[category]
     db.add(m.SocialValueCalculation(
@@ -266,10 +285,11 @@ async def submit_external(
         db.commit()
     except Exception:
         db.rollback()
-        path.unlink(missing_ok=True)  # DB 저장에 실패하면 파일도 지움
+        for path in written:  # DB 저장에 실패하면 파일도 지움
+            path.unlink(missing_ok=True)
         raise
     db.refresh(p)
-    return participation_out(p, _latest_calcs(db, [p.participation_id]).get(p.participation_id))
+    return participations_out(db, [p])[0]
 
 
 # ───────── 봉사 이력서 ─────────

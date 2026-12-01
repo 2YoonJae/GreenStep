@@ -7,6 +7,7 @@ import type {
   ApplicationView,
   CsrReport,
   ExternalParticipationInput,
+  RecordReviewInput,
   Faq,
   Notice,
   OrgDashboard,
@@ -137,6 +138,8 @@ export interface Api {
     loginAdmin(loginId: string, password: string): Promise<Session>;
     signupYouth(input: YouthSignupInput): Promise<Session>;
     signupOrg(input: OrgSignupInput): Promise<Session>;
+    /** 가입 전 기관 코드 키 확인 — 키를 가진 기관 이름 (없는 키 404 · 이용 중지 403) */
+    checkOrgKey(orgKey: string): Promise<{ orgName: string }>;
     /** 새로고침 시 세션 복구 (http: refresh 쿠키로 access 토큰 재발급) */
     restore(): Promise<Session | null>;
     logout(): Promise<void>;
@@ -254,10 +257,10 @@ export interface Api {
     activities(status?: ActivityStatus | ''): Promise<Activity[]>;
     reviewActivity(id: string, input: { approve: boolean; flags: WeightFlags; reason?: string }): Promise<Activity>;
     externalRecords(status?: 'PENDING' | 'APPROVED' | 'REJECTED' | ''): Promise<Participation[]>;
-    /** 1365 확인서 검증 — 승인 때 봉사 종류(work) · 활동 장소(place) · 확인 기관(org)을 관리자가 직접 적음 */
-    reviewRecord(id: string, input: { approve: boolean; reason?: string; work?: string; place?: string; org?: string }): Promise<Participation>;
-    /** 첨부한 1365 확인서 파일 (mock 은 파일이 없어 null) */
-    certificate(id: string): Promise<Blob | null>;
+    /** 1365 확인서 검증 — 승인 때 청년 제출 정보(봉사 제목 · 활동 분야 · 수요처 · 활동일 · 시간)를 고치고 활동 장소(place) · 확인 기관(org)을 직접 적음 */
+    reviewRecord(id: string, input: RecordReviewInput): Promise<Participation>;
+    /** 첨부한 1365 확인서 파일 한 장 — fileId 없으면 첫 장 (mock 은 파일이 없어 null) */
+    certificate(id: string, fileId?: string): Promise<Blob | null>;
     createNotice(input: NoticeInput): Promise<Notice>;
     updateNotice(id: string, input: NoticeInput): Promise<Notice>;
     deleteNotice(id: string): Promise<void>;

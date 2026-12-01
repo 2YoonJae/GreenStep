@@ -9,6 +9,7 @@ export const EP = {
     adminLogin: '/auth/admin/login', // POST {loginId,password} → Session (role=ADMIN)
     youthSignup: '/auth/youth/signup', // POST YouthSignupInput → Session
     orgSignup: '/auth/org/signup', // POST OrgSignupInput {orgKey, manager} → Session (기관 직원 가입)
+    orgKeyCheck: '/auth/org/key-check', // POST {orgKey} → {orgName} / 404 없는 키 / 403 이용 중지 기관
     refresh: '/auth/refresh', // POST (쿠키) → Session
     logout: '/auth/logout', // POST → 204 (refresh 쿠키 삭제)
   },
@@ -19,7 +20,7 @@ export const EP = {
     profile: '/me', // PATCH (YOUTH)
     applications: '/me/applications', // GET → ApplicationView[]
     participations: '/me/participations', // GET / POST ParticipationInput
-    external: '/me/participations/external', // POST multipart (certificate)
+    external: '/me/participations/external', // POST multipart (activityTitle, orgName, place, category, date, startTime, endTime, certificates[] 최대 5장)
     resume: '/me/resume', // GET 최근 발급본 / POST {featured, paymentMethod} 발급 (3,000원 목업 결제)
     saved: '/me/saved', // GET → Activity[] (관심 활동)
     savedItem: (id: string) => `/me/saved/${id}`, // PUT 저장 / DELETE 해제
@@ -70,7 +71,8 @@ export const EP = {
     activityReview: (id: string) => `/admin/activities/${id}/review`, // POST {approve, flags, reason}
     external: '/admin/external-records', // GET ?status
     recordReview: (id: string) => `/admin/participations/${id}/review`, // POST {approve, reason}
-    certificate: (id: string) => `/admin/participations/${id}/certificate`, // GET 파일
+    certificate: (id: string) => `/admin/participations/${id}/certificate`, // GET 파일 (첫 장)
+    certificateFile: (id: string, fileId: string) => `/admin/participations/${id}/certificates/${fileId}`, // GET 파일 한 장
     youthEdit: (id: string) => `/admin/youth/${id}`, // PATCH AdminYouthInput
     user: (id: string) => `/admin/users/${id}`, // DELETE 계정 삭제(익명화)
     notices: '/admin/notices', // POST

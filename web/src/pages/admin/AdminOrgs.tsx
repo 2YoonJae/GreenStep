@@ -1,9 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api';
-import { ORG_TYPE_LABEL, type AdminOrgDetail, type AdminOrgInput, type OrgMember, type OrgType } from '../../data/types';
-import type { AdminMemberInput } from '../../api/types';
-import { Dialog } from '../../components/Dialog';
+import { ORG_TYPE_LABEL, type AdminOrgDetail, type AdminOrgInput, type OrgType } from '../../data/types';
+import { openForm } from '../popup/FormWindows';
 import { SubPage } from '../../components/SubPage';
 import { RequireRole } from '../../components/Guards';
 import { Icon } from '../../components/Icon';
@@ -292,7 +291,6 @@ function Detail({ id }: { id: string }) {
   const newKey = (location.state as { newKey?: string } | null)?.newKey;
   const { data, error, loading, reload, setData } = useAsync(() => api.admin.org(id), [id]);
   const [version, setVersion] = useState(0);
-  const [editing, setEditing] = useState<{ id: string; f: AdminMemberInput } | null>(null);
 
   useEffect(
     () =>
@@ -302,6 +300,10 @@ function Detail({ id }: { id: string }) {
           setVersion((v) => v + 1);
         }
         if (msg.type === 'greenstep:reviewed') reload();
+        if (msg.type === 'greenstep:saved' && msg.target === 'member') {
+          notify(msg.message);
+          reload();
+        }
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -321,14 +323,6 @@ function Detail({ id }: { id: string }) {
       notify(errorMessage(e));
     }
   };
-  const openEdit = (m: OrgMember) =>
-    setEditing({ id: m.id, f: { name: m.name, email: m.email, phone: m.phone ?? '', department: m.department ?? '', position: m.position ?? '', role: m.role, newPassword: '' } });
-  const saveEdit = () =>
-    editing &&
-    run(async () => {
-      await api.admin.updateMember(editing.id, { ...editing.f, newPassword: editing.f.newPassword || undefined });
-      setEditing(null);
-    }, '직원 정보를 수정했습니다.');
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -419,7 +413,7 @@ function Detail({ id }: { id: string }) {
                   <td className="num">
                     {m.membershipStatus === 'ACTIVE' && (
                       <div className="flex justify-end gap-2">
-                        {(m.accountStatus ?? 'ACTIVE') !== 'WITHDRAWN' && <button className="button small" onClick={() => openEdit(m)}>수정</button>}
+                        {(m.accountStatus ?? 'ACTIVE') !== 'WITHDRAWN' && <button className="button small" onClick={() => openForm.member(org.id, m.id)}>수정</button>}
                         {(m.accountStatus ?? 'ACTIVE') !== 'WITHDRAWN' && (
                           <button
                             className="button small"
@@ -456,48 +450,6 @@ function Detail({ id }: { id: string }) {
         )}
       </section>
 
-      <Dialog
-        open={editing !== null}
-        title="기관 직원 정보 수정"
-        onClose={() => setEditing(null)}
-        actions={
-          <>
-            <button className="button" onClick={() => setEditing(null)}>취소</button>
-            <button className="button primary" onClick={saveEdit}>저장</button>
-          </>
-        }
-      >
-        {editing && (
-          <div className="flex flex-col gap-4">
-            {(
-              [
-                ['name', '이름', 'text'],
-                ['email', '이메일 (로그인 ID)', 'email'],
-                ['phone', '연락처', 'tel'],
-                ['department', '부서', 'text'],
-                ['position', '직책', 'text'],
-              ] as [keyof AdminMemberInput, string, string][]
-            ).map(([k, label, type]) => (
-              <div className="field" key={k}>
-                <label htmlFor={`am-${k}`}>{label}</label>
-                <input id={`am-${k}`} type={type} value={String(editing.f[k] ?? '')} onChange={(e) => setEditing({ ...editing, f: { ...editing.f, [k]: e.target.value } })} />
-              </div>
-            ))}
-            <div className="field">
-              <label htmlFor="am-role">역할</label>
-              <select id="am-role" value={editing.f.role} onChange={(e) => setEditing({ ...editing, f: { ...editing.f, role: e.target.value as AdminMemberInput['role'] } })}>
-                <option value="OWNER">기관 관리자</option>
-                <option value="MANAGER">담당자</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="am-pw">새 비밀번호 (바꿀 때만)</label>
-              <input id="am-pw" type="password" autoComplete="new-password" value={editing.f.newPassword ?? ''} onChange={(e) => setEditing({ ...editing, f: { ...editing.f, newPassword: e.target.value } })} />
-              <p className="help">영문·숫자 포함 8자 이상. 비워 두면 그대로입니다.</p>
-            </div>
-          </div>
-        )}
-      </Dialog>
 
       <EsgData orgId={org.id} />
 

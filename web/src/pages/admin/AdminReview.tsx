@@ -154,7 +154,7 @@ function Records() {
                 </td>
                 <td>
                   <p className="font-bold">{p.activityTitle}</p>
-                  <p className="text-[13px] text-muted">{p.orgName} · {CATEGORY_META[p.category].label} · 첨부 {p.certificateName ?? '없음'}</p>
+                  <p className="text-[13px] text-muted">{p.orgName} · {CATEGORY_META[p.category].label}{p.place ? ` · ${p.place}` : ''} · 첨부 {p.certificates?.length ? `${p.certificates.length}장` : p.certificateName ?? '없음'}</p>
                   {p.rejectReason && <p className="text-[13px] text-danger">반려 사유: {p.rejectReason}</p>}
                 </td>
                 <td className="whitespace-nowrap">{dateDot(p.date)} {p.startTime}~{p.endTime} ({p.hours}h)</td>

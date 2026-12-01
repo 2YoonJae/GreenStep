@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../api';
-import { TARGET_FIELDS, type AccountStatus } from '../../data/types';
-import { Dialog } from '../../components/Dialog';
+import type { AccountStatus } from '../../data/types';
+import { openForm } from '../popup/FormWindows';
 import { SubPage } from '../../components/SubPage';
 import { RequireRole } from '../../components/Guards';
-import { Empty, ErrorBox, Kpis, Loading, RecordStatus } from '../../components/ui';
+import { Empty, ErrorBox, Kpis, Loading } from '../../components/ui';
+import { RecordStatusButton, RecordTitleButton } from '../popup/RecordWindow';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import { useToast } from '../../lib/toast';
-import { openPopup } from '../../lib/popup';
+import { onPopupMessage, openPopup } from '../../lib/popup';
 import { dateDot, num, period, won } from '../../lib/format';
 import { CATEGORY_META, PAY_METHODS } from '../../lib/sroi';
 
@@ -76,26 +77,21 @@ function Detail({ id }: { id: string }) {
   const notify = useToast();
   const navigate = useNavigate();
   const { data, error, loading, reload } = useAsync(() => api.admin.youth(id), [id]);
-  const [edit, setEdit] = useState<{ name: string; email: string; school: string; targetField: string; newPassword: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  useEffect(
+    () =>
+      onPopupMessage((msg) => {
+        if (msg.type === 'greenstep:saved' && msg.target === 'youth') {
+          notify(msg.message);
+          reload();
+        }
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   if (loading && !data) return <Loading />;
   if (error || !data) return <ErrorBox message={error ?? '회원을 찾을 수 없습니다.'} onRetry={reload} />;
   const { user } = data;
   const approved = data.participations.filter((p) => p.status === 'APPROVED');
-  const saveEdit = async () => {
-    if (!edit) return;
-    setBusy(true);
-    try {
-      await api.admin.updateYouth(user.id, { ...edit, newPassword: edit.newPassword || undefined });
-      notify(edit.newPassword ? '회원 정보와 비밀번호를 변경했습니다.' : '회원 정보를 수정했습니다.');
-      setEdit(null);
-      reload();
-    } catch (e) {
-      notify(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
   const remove = async () => {
     if (!confirm(`${user.name}님의 계정을 삭제할까요?
 개인정보는 지워지고 다시 로그인할 수 없습니다. 봉사 기록 수치는 기관 집계를 위해 남습니다.`)) return;
@@ -127,7 +123,7 @@ function Detail({ id }: { id: string }) {
           <h2>개인정보</h2>
           {user.accountStatus !== 'WITHDRAWN' && (
             <div className="flex gap-2">
-              <button className="button small" onClick={() => setEdit({ name: user.name, email: user.email, school: user.school, targetField: user.targetField, newPassword: '' })}>
+              <button className="button small" onClick={() => openForm.youth(user.id)}>
                 정보 수정
               </button>
               <button className="button small" onClick={toggle}>{user.accountStatus === 'ACTIVE' ? '이용 정지' : '정지 해제'}</button>
@@ -147,48 +143,6 @@ function Detail({ id }: { id: string }) {
         </dl>
       </section>
 
-      <Dialog
-        open={edit !== null}
-        title="청년 회원 정보 수정"
-        onClose={() => setEdit(null)}
-        actions={
-          <>
-            <button className="button" onClick={() => setEdit(null)}>취소</button>
-            <button className="button primary" disabled={busy} onClick={saveEdit}>저장</button>
-          </>
-        }
-      >
-        {edit && (
-          <div className="flex flex-col gap-4">
-            <div className="field">
-              <label htmlFor="ay-name">이름</label>
-              <input id="ay-name" maxLength={100} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-            </div>
-            <div className="field">
-              <label htmlFor="ay-email">이메일 (로그인 ID)</label>
-              <input id="ay-email" type="email" maxLength={255} value={edit.email} onChange={(e) => setEdit({ ...edit, email: e.target.value })} />
-            </div>
-            <div className="field">
-              <label htmlFor="ay-school">학교 · 전공</label>
-              <input id="ay-school" maxLength={200} value={edit.school} onChange={(e) => setEdit({ ...edit, school: e.target.value })} />
-            </div>
-            <div className="field">
-              <label htmlFor="ay-target">희망 분야</label>
-              <select id="ay-target" value={edit.targetField} onChange={(e) => setEdit({ ...edit, targetField: e.target.value })}>
-                <option value="">선택 안 함</option>
-                {TARGET_FIELDS.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="ay-pw">새 비밀번호 (바꿀 때만)</label>
-              <input id="ay-pw" type="password" autoComplete="new-password" value={edit.newPassword} onChange={(e) => setEdit({ ...edit, newPassword: e.target.value })} />
-              <p className="help">영문·숫자 포함 8자 이상. 비워 두면 그대로입니다.</p>
-            </div>
-          </div>
-        )}
-      </Dialog>
 
       <Kpis
         items={[
@@ -219,15 +173,14 @@ function Detail({ id }: { id: string }) {
                 <tr key={p.id}>
                   <td className="whitespace-nowrap">{dateDot(p.date)}</td>
                   <td>
-                    <p className="font-bold">{p.activityTitle}</p>
+                    <RecordTitleButton p={p} userId={user.id} />
                     <p className="text-[13px] text-muted">
                       {p.orgName} · {CATEGORY_META[p.category].label} · {p.source === '1365' ? '1365 확인서' : 'GreenStep 공고'}
                     </p>
-                    {p.rejectReason && <p className="text-[13px] text-danger">반려 사유: {p.rejectReason}</p>}
                   </td>
                   <td className="num whitespace-nowrap">{p.startTime}~{p.endTime} ({p.hours}h)</td>
                   <td className="num">{won(p.valueKrw)}원</td>
-                  <td><RecordStatus status={p.status} /></td>
+                  <td><RecordStatusButton p={p} userId={user.id} /></td>
                 </tr>
               ))}
             </tbody>

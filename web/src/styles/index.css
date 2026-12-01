@@ -775,6 +775,21 @@
     background: var(--green-soft);
     border-color: #c2dac6;
   }
+  .alert.danger {
+    background: var(--danger-soft);
+    border-color: #f2c1bc;
+    color: var(--danger);
+  }
+  .alert.danger .text-muted {
+    color: var(--body);
+  }
+  /* 기록 목록의 「반려」 상태 — 누르면 반려 사유 창 */
+  button.st {
+    cursor: pointer;
+  }
+  button.st:hover {
+    text-decoration: underline;
+  }
   .alert .icon {
     margin-top: 2px;
   }
@@ -1128,6 +1143,7 @@
   :root[data-theme="dark"] .alert,
   :root[data-theme="dark"] .alert.info,
   :root[data-theme="dark"] .alert.ok,
+  :root[data-theme="dark"] .alert.danger,
   :root[data-theme="dark"] .form-error {
     border-color: var(--line);
   }

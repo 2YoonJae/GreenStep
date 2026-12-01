@@ -27,7 +27,7 @@ function ThemeSwitch() {
   );
 }
 
-/* ───────── 포털 (Green청년 / Green기관 / 관리자) ─────────
+/* ───────── 포털 (Green청년 / Green기관 / Green관리자) ─────────
  * 경로로 정해지고, 고객지원처럼 공통 화면에서는 직전 포털을 유지합니다.
  * 단, 그 포털의 회원(기관·관리자)으로 로그인하지 않았으면 공통 화면은 항상 Green청년으로 봅니다. */
 
@@ -98,11 +98,15 @@ function UtilityBar({ portal }: { portal: Portal }) {
           >
             {PORTAL_LABEL.ORG}
           </Link>
-          {(session?.role === 'ADMIN' || portal === 'ADMIN') && (
-            <Link className="portal-tab" to={session?.role === 'ADMIN' ? '/admin' : '/admin/login'} aria-current={portal === 'ADMIN' ? 'page' : undefined}>
-              {PORTAL_LABEL.ADMIN}
-            </Link>
-          )}
+          {/* 관리자 로그인 입구 — Green기관 오른쪽 탭 (예전 푸터 「관리자」 링크 대체) */}
+          <Link
+            className="portal-tab"
+            to={session?.role === 'ADMIN' ? '/admin' : '/admin/login'}
+            aria-current={portal === 'ADMIN' ? 'page' : undefined}
+            title={session?.role === 'ADMIN' ? '관리자 홈으로 이동합니다' : '관리자 로그인'}
+          >
+            {PORTAL_LABEL.ADMIN}
+          </Link>
         </nav>
         <div className="utility-actions">
           <ThemeSwitch />
@@ -293,7 +297,6 @@ function Footer() {
               <strong>개인정보처리방침</strong>
             </button>
             <Link className="text-button" to="/support">고객지원</Link>
-            <Link className="text-button" to="/admin/login">관리자</Link>
             {api.mode === 'mock' && (
               <button
                 onClick={async () => {

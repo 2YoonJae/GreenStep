@@ -295,14 +295,23 @@ export interface Participation {
   valueKrw: number;
   status: ParticipationStatus;
   note: string;
-  certificateName: string | null; // 1365 활동확인서 파일명
+  certificateName: string | null; // 1365 활동확인서 파일명 (첫 장)
+  /** 1365 활동확인서 여러 장 (파일은 관리자만 열람) */
+  certificates?: CertificateFile[];
+  /** 1365 확인서 기록 — 청년이 적은 활동 장소 (관리자가 검증하며 고칠 수 있음) */
+  place?: string | null;
   rejectReason: string | null;
   submittedAt: ISODateTime;
   reviewedAt: ISODateTime | null;
-  /** 1365 확인서 기록 — 관리자가 승인하며 적은 봉사 종류 · 활동 장소 · 확인 기관 (이력서에 표시) */
+  /** 1365 확인서 기록 — 관리자가 승인하며 적은 활동 장소 · 확인 기관 (이력서에 표시). verifiedWork 는 예전 승인분의 봉사 종류(새 승인은 비움 → 봉사 제목 사용) */
   verifiedWork?: string | null;
   verifiedPlace?: string | null;
   verifiedOrg?: string | null;
+}
+
+export interface CertificateFile {
+  id: ID;
+  name: string;
 }
 
 export interface ParticipationInput {
@@ -314,6 +323,20 @@ export interface ParticipationInput {
 }
 
 /** 1365 등 외부 활동 — 확인서 첨부 → EXTERNAL_PENDING('검증 대기'), 검증 전 집계 미반영 */
+/** 관리자 1365 확인서 검증. 제출 정보 항목은 비우면(undefined) 청년이 쓴 값 그대로 — 승인할 때만 반영 */
+export interface RecordReviewInput {
+  approve: boolean;
+  reason?: string;
+  title?: string; // 봉사 제목 (= 청년이 쓴 활동명)
+  category?: Category; // 활동 분야 — 바뀌면 단가·가치 다시 계산
+  orgName?: string; // 수요처(기관명)
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  place?: string; // 활동 장소 (필수, 이력서 표시)
+  org?: string; // 확인 기관 (필수, 이력서 표시)
+}
+
 export interface ExternalParticipationInput {
   activityTitle: string;
   orgName: string;
@@ -321,7 +344,10 @@ export interface ExternalParticipationInput {
   date: ISODate;
   startTime: string;
   endTime: string;
-  certificate: File | null;
+  /** 활동 장소 (필수) */
+  place: string;
+  /** 활동확인서 사진 여러 장 (JPG·PNG, 한 장 5MB, 최대 5장) */
+  certificates: File[];
 }
 
 /* ───────── 봉사 이력서 ───────── */

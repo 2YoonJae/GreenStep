@@ -35,9 +35,14 @@ export type PopupMessage =
   | { type: 'greenstep:rejected'; id: string }
   | { type: 'greenstep:recorded'; approved: boolean }
   | { type: 'greenstep:paid'; kind: 'resume' | 'report'; ref: string; method: 'CARD' | 'TRANSFER' | 'EASY' }
-  | { type: 'greenstep:reviewed'; target: 'activity' | 'record'; approved: boolean };
+  | { type: 'greenstep:reviewed'; target: 'activity' | 'record'; approved: boolean }
+  | { type: 'greenstep:saved'; target: SavedTarget; message: string }
+  | { type: 'greenstep:withdrawn' };
 
-const TYPES = ['greenstep:rejected', 'greenstep:recorded', 'greenstep:paid', 'greenstep:reviewed'];
+/** 입력 창(회원정보·관리자 수정·공지/FAQ)에서 저장한 대상 */
+export type SavedTarget = 'profile' | 'youth' | 'member' | 'notice' | 'faq';
+
+const TYPES = ['greenstep:rejected', 'greenstep:recorded', 'greenstep:paid', 'greenstep:reviewed', 'greenstep:saved', 'greenstep:withdrawn'];
 
 export function notifyOpener(msg: PopupMessage) {
   try {

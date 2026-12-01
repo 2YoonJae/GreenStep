@@ -5,7 +5,8 @@ import type { ParticipationStatus } from '../../data/types';
 import { SubPage } from '../../components/SubPage';
 import { RequireRole } from '../../components/Guards';
 import { Icon } from '../../components/Icon';
-import { BarChart, Empty, ErrorBox, Loading, RecordStatus, recordStatusLabel } from '../../components/ui';
+import { BarChart, Empty, ErrorBox, Loading, recordStatusLabel } from '../../components/ui';
+import { RecordStatusButton, RecordTitleButton } from '../popup/RecordWindow';
 import { useAsync } from '../../lib/useAsync';
 import { monthly, sumHours, sumValue } from '../../lib/aggregate';
 import { dateDot, num, won } from '../../lib/format';
@@ -101,12 +102,11 @@ function Body() {
                 <tr key={p.id}>
                   <td className="whitespace-nowrap">{dateDot(p.date)}</td>
                   <td>
-                    <p className="font-bold">{p.activityTitle}</p>
+                    <RecordTitleButton p={p} />
                     <p className="text-[13px] text-muted">
                       {p.orgName} · {CATEGORY_META[p.category].label}
-                      {p.certificateName && ` · 첨부 ${p.certificateName}`}
+                      {p.source === '1365' && (p.certificates?.length ? ` · 확인서 ${p.certificates.length}장` : p.certificateName ? ` · 첨부 ${p.certificateName}` : '')}
                     </p>
-                    {p.rejectReason && <p className="mt-1 text-[13px] text-danger">반려 사유: {p.rejectReason}</p>}
                   </td>
                   <td className="whitespace-nowrap">
                     {p.startTime}~{p.endTime}
@@ -116,7 +116,7 @@ function Body() {
                     {p.source === '1365' ? `${won(p.rateSnapshot)}원` : `${won(p.rateSnapshot)}원 × ${p.weightSnapshot.toFixed(1)}`}
                   </td>
                   <td className={`num font-bold ${p.status === 'APPROVED' ? '' : 'text-muted'}`}>{won(p.valueKrw)}원</td>
-                  <td><RecordStatus status={p.status} /></td>
+                  <td><RecordStatusButton p={p} /></td>
                 </tr>
               ))}
             </tbody>
@@ -124,7 +124,7 @@ function Body() {
         )}
         <p className="activity-note">
           <Icon name="info" small />
-          승인(APPROVED)된 기록만 봉사 이력서와 누적 가치에 반영됩니다. 단가·가중치는 제출 시점 값으로 고정됩니다.
+          승인된 기록만 봉사 이력서와 누적 가치에 반영됩니다. 활동명을 누르면 기록과 공고 상세를, 「반려 · 사유 보기」를 누르면 반려 사유를 새 창으로 볼 수 있습니다.
         </p>
       </section>
     </div>

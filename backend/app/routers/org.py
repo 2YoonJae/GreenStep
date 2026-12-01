@@ -255,7 +255,7 @@ def decide(
         attr.confirmed_at = now
     db.commit()
     db.refresh(p)
-    return participation_out(p, latest_calcs(db, [p.participation_id]).get(p.participation_id))
+    return participations_out(db, [p])[0]
 
 
 def _own_record(db: Session, ctx: OrgContext, participation_id: str) -> m.Participation:

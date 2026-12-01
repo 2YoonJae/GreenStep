@@ -120,6 +120,23 @@ function OrgForm() {
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string; checked?: boolean; type?: string } }) =>
     setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  // 「확인」 버튼 결과 — 키를 고치면 다시 확인
+  const [keyCheck, setKeyCheck] = useState<{ ok: boolean; text: string; orgName?: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const checkKey = async () => {
+    if (!f.orgKey.trim()) return setKeyCheck({ ok: false, text: '기관 코드 키를 입력해 주세요.' });
+    setChecking(true);
+    try {
+      const { orgName } = await api.auth.checkOrgKey(f.orgKey);
+      setKeyCheck({ ok: true, text: ' 확인되었습니다.', orgName });
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      setKeyCheck({ ok: false, text: status === 404 || status === 400 || status === 422 ? '코드가 잘못되었거나 없는 코드입니다.' : errorMessage(err) });
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -153,13 +170,36 @@ function OrgForm() {
         <input
           id="o-key"
           value={f.orgKey}
-          onChange={set('orgKey')}
+          onChange={(e) => {
+            set('orgKey')(e);
+            setKeyCheck(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              checkKey();
+            }
+          }}
           placeholder="예) GS-XXXX-XXXX"
           maxLength={20}
           autoComplete="off"
           spellCheck={false}
           style={{ textTransform: 'uppercase' }}
         />
+        <div className="mt-2 flex items-start justify-between gap-3">
+          <p className="text-[15px]" role="status" aria-live="polite">
+            {keyCheck?.ok && (
+              <span className="font-bold text-green">
+                {keyCheck.orgName}
+                {keyCheck.text}
+              </span>
+            )}
+            {keyCheck && !keyCheck.ok && <span className="font-bold text-danger">{keyCheck.text}</span>}
+          </p>
+          <button type="button" className="button small" onClick={checkKey} disabled={checking}>
+            {checking ? '확인 중…' : '확인'}
+          </button>
+        </div>
       </Field>
       {api.mode === 'mock' && (
         <div className="alert info wide">

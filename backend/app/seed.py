@@ -1,7 +1,7 @@
 """시작 시 적재 데이터.
 - 관리자 계정: 관리자가 하나도 없으면 ADMIN_LOGIN_ID / ADMIN_PASSWORD(기본 admin / admin1!)로 생성 (DEMO_MODE 와 무관)
 - 데모 데이터 (DEMO_MODE=true 이고 users 테이블이 비어 있을 때만 1회 적재).
-웹 mock 모드와 같은 데모 계정: 청년 youth@demo.kr / 기관 org@demo.kr, 비밀번호 demo1234
+웹 mock 모드와 같은 데모 계정: 청년 youth@demo.kr / 기관 org@demo.kr(성남) · mapo@demo.kr(마포) · eco@demo.kr(환경모임), 비밀번호 demo1234
 가상 데이터이며 실제 기관·인물과 무관합니다."""
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -64,6 +64,39 @@ def _seed_org_keys(db) -> None:
     if changed:
         db.commit()
         print(f"[seed] 데모 기관 코드 키 {changed}개를 데모 기관에 연결했습니다.")
+
+
+# 데모 기관마다 직원 1명 (사업자번호: 이메일, 이름, 연락처, 부서, 직책) — 웹 mock 의 seedMembers 와 같은 값
+DEMO_MEMBERS = {
+    "1298210001": ("org@demo.kr", "한지민", "010-0000-0000", "지역복지팀", "팀장"),
+    "1058210002": ("mapo@demo.kr", "이수빈", "010-0000-0001", "교육사업팀", "매니저"),
+    "2068210003": ("eco@demo.kr", "정다은", "010-0000-0002", "활동지원팀", "간사"),
+}
+
+
+def _seed_demo_members(db) -> None:
+    """활성 직원이 없는 데모 기관에 직원 1명(OWNER)을 둠. 이미 데이터가 있는 DB 에도 적용"""
+    pw = None
+    added = 0
+    for biz, (email, name, phone, dept, pos) in DEMO_MEMBERS.items():
+        org = db.scalar(select(m.Organization).where(m.Organization.business_no == biz))
+        if org is None:
+            continue
+        active = db.scalar(select(func.count()).select_from(m.OrgMember).where(
+            m.OrgMember.organization_id == org.organization_id, m.OrgMember.membership_status == "ACTIVE"))
+        if active or db.scalar(select(m.User).where(m.User.email == email)):
+            continue
+        pw = pw or hash_password(DEMO_PASSWORD)
+        user = m.User(email=email, password_hash=pw, name=name)
+        db.add_all([user, m.OrgMember(user=user, organization=org, role="OWNER", membership_status="ACTIVE",
+                                      phone=phone, department=dept, position=pos)])
+        key = db.scalar(select(m.OrganizationKey).where(m.OrganizationKey.organization_id == org.organization_id))
+        if key is not None and key.used_at is None:
+            key.used_at = func.now()
+        added += 1
+    if added:
+        db.commit()
+        print(f"[seed] 데모 기관 직원 {added}명을 적재했습니다.")
 
 
 # ───────── 김지원(youth@demo.kr)의 지난 봉사 기록 — 봉사 이력서 발급 시연용 ─────────
@@ -225,6 +258,7 @@ def run() -> None:
         if db.scalar(select(func.count()).select_from(m.User).where(m.User.email != settings.admin_login_id.strip().lower())):
             _seed_demo_records(db)
             _seed_org_keys(db)
+            _seed_demo_members(db)
             return
         pw = hash_password(DEMO_PASSWORD)
         today = date.today()
@@ -264,6 +298,7 @@ def run() -> None:
         print("[seed] 데모 계정·공고를 적재했습니다.")
         _seed_demo_records(db)
         _seed_org_keys(db)
+        _seed_demo_members(db)
 
 
 if __name__ == "__main__":

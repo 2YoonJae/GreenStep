@@ -28,6 +28,8 @@ import DocMockupWindow from './pages/popup/DocMockupWindow';
 import InfoWindow from './pages/popup/InfoWindow';
 import RejectWindow from './pages/popup/RejectWindow';
 import ApplicantWindow from './pages/popup/ApplicantWindow';
+import RecordWindow from './pages/popup/RecordWindow';
+import { AdminMemberEditWindow, AdminYouthEditWindow, FaqWindow, NoticeWindow, ProfileWindow, WithdrawWindow } from './pages/popup/FormWindows';
 
 function NotFound() {
   return (
@@ -55,6 +57,14 @@ function PopupRoutes() {
       <Route path="admin/record/:id" element={<RecordReviewWindow />} />
       <Route path="admin/resume/:no" element={<AdminResumeWindow />} />
       <Route path="admin/report/:id" element={<AdminReportWindow />} />
+      <Route path="me/profile" element={<ProfileWindow />} />
+      <Route path="me/record/:id" element={<RecordWindow />} />
+      <Route path="admin/youth/:userId/record/:id" element={<RecordWindow />} />
+      <Route path="me/withdraw" element={<WithdrawWindow />} />
+      <Route path="admin/youth/:id/edit" element={<AdminYouthEditWindow />} />
+      <Route path="admin/member/:orgId/:memberId" element={<AdminMemberEditWindow />} />
+      <Route path="admin/notice/:id" element={<NoticeWindow />} />
+      <Route path="admin/faq/:id" element={<FaqWindow />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );

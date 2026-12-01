@@ -31,6 +31,8 @@ router = APIRouter()
 PW_RULE = re.compile(r"^(?=.*[A-Za-z])(?=.*\d).{8,}$")
 BAD_LOGIN = "이메일 또는 비밀번호가 올바르지 않습니다."
 BAD_ORG_KEY = "유효하지 않은 기관 코드 키입니다. GreenStep 관리자에게 발급받은 키를 확인해 주세요."
+UNKNOWN_ORG_KEY = "코드가 잘못되었거나 없는 코드입니다."
+SUSPENDED_ORG = "이용이 중지된 기관입니다. GreenStep 관리자에게 문의해 주세요."
 
 
 def _check_password(pw: str) -> None:
@@ -86,6 +88,18 @@ def signup_youth(body: s.YouthSignupIn, response: Response, db: Session = Depend
     return _session(db, Principal("YOUTH", user.user_id, None), response)
 
 
+@router.post("/auth/org/key-check", response_model=s.OrgKeyCheckOut)
+def check_org_key(body: s.OrgKeyCheckIn, db: Session = Depends(get_db)):
+    """가입 화면 「확인」 버튼 — 키를 가진 기관의 이름만 돌려줌 (가입할 수 있는 기관일 때)"""
+    key = db.scalar(select(m.OrganizationKey).where(m.OrganizationKey.key_code == body.org_key.strip().upper()))
+    org = db.get(m.Organization, key.organization_id) if key is not None and key.organization_id is not None else None
+    if org is None:
+        raise HTTPException(404, UNKNOWN_ORG_KEY)
+    if org.verification_status != "APPROVED":
+        raise HTTPException(403, SUSPENDED_ORG)
+    return s.OrgKeyCheckOut(org_name=org.name)
+
+
 @router.post("/auth/org/signup", response_model=s.SessionOut)
 def signup_org(body: s.OrgSignupIn, response: Response, db: Session = Depends(get_db)):
     """기관 직원 가입: 관리자가 발급한 기관 코드 키(organization_keys) + 직원 개인정보 → users + org_members.
@@ -98,7 +112,7 @@ def signup_org(body: s.OrgSignupIn, response: Response, db: Session = Depends(ge
         raise HTTPException(400, BAD_ORG_KEY)
     org = db.get(m.Organization, key.organization_id)
     if org is None or org.verification_status != "APPROVED":
-        raise HTTPException(403, "이용이 중지된 기관입니다. GreenStep 관리자에게 문의해 주세요.")
+        raise HTTPException(403, SUSPENDED_ORG)
     mgr = body.manager
     phone = re.sub(r"[^0-9-]", "", mgr.phone)
     if len(re.sub(r"\D", "", phone)) < 9:

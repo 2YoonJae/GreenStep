@@ -371,6 +371,15 @@ export const mockApi: Api = {
       setSession(s);
       return sessionOf(d, s.role, s.subjectId, s.token);
     },
+    async checkOrgKey(orgKey) {
+      await wait(150);
+      const d = await db();
+      const key = d.org_keys.find((k) => k.keyCode === orgKey.trim().toUpperCase());
+      const org = key?.organizationId ? d.organizations.find((o) => o.id === key.organizationId) : undefined;
+      if (!org) fail(404, '코드가 잘못되었거나 없는 코드입니다.');
+      if (org!.verificationStatus !== 'APPROVED') fail(403, '이용이 중지된 기관입니다. GreenStep 관리자에게 문의해 주세요.');
+      return { orgName: org!.name };
+    },
     async signupOrg(input) {
       await wait();
       const d = await db();
@@ -571,20 +580,29 @@ export const mockApi: Api = {
     async submitExternal(input) {
       await wait();
       const { d, user } = await requireYouth();
-      if (!input.certificate) fail(400, '1365 활동확인서를 첨부해 주세요.');
-      if (!/\.(jpe?g|png)$/i.test(input.certificate!.name)) fail(400, '활동확인서는 사진 파일(JPG·PNG)만 첨부할 수 있습니다.');
-      if (input.certificate!.size > 5 * 1024 * 1024) fail(400, '첨부 파일은 5MB 이하만 가능합니다.');
+      const files = input.certificates ?? [];
+      if (files.length === 0) fail(400, '1365 활동확인서를 첨부해 주세요.');
+      if (files.length > 5) fail(400, '활동확인서는 최대 5장까지 첨부할 수 있습니다.');
+      for (const f of files) {
+        if (!/\.(jpe?g|png)$/i.test(f.name)) fail(400, `활동확인서는 사진 파일(JPG·PNG)만 첨부할 수 있습니다. (${f.name})`);
+        if (f.size > 5 * 1024 * 1024) fail(400, `첨부 파일은 한 장당 5MB 이하만 가능합니다. (${f.name})`);
+      }
       if (!input.activityTitle.trim() || !input.orgName.trim()) fail(400, '활동명과 기관명을 입력해 주세요.');
+      if (!(input.place ?? '').trim()) fail(400, '활동 장소를 입력해 주세요.');
       if (input.date > today()) fail(400, '미래 날짜의 기록은 제출할 수 없습니다.');
       const hours = hoursBetween(input.startTime, input.endTime);
       if (hours <= 0 || hours > 12) fail(400, '활동 시간은 0.5~12시간이어야 합니다.');
+      const title = input.activityTitle.trim();
+      if (d.participations.some((x) => x.userId === user.id && x.source === '1365' && x.status !== 'REJECTED' && x.date === input.date && x.activityTitle === title))
+        fail(409, '같은 날짜에 같은 활동의 확인서를 이미 제출했습니다.');
       const rate = rateOf(input.category);
       const p: Participation = {
         id: nextId(d, 'p'), userId: user.id, userName: user.name, activityId: null, orgId: null, activityTitle: input.activityTitle.trim(), orgName: input.orgName.trim(),
         category: input.category, source: '1365', date: input.date, startTime: input.startTime, endTime: input.endTime, hours,
         rateSnapshot: rate, weightSnapshot: 1, valueKrw: socialValue(hours, rate, 1), status: 'EXTERNAL_PENDING', note: '',
         // 목업은 파일명만 보관. 실서버는 비공개 저장소에 업로드
-        certificateName: input.certificate!.name, rejectReason: null, submittedAt: now(), reviewedAt: null,
+        certificateName: files[0].name, rejectReason: null, submittedAt: now(), reviewedAt: null,
+        certificates: files.map((f, i) => ({ id: `${i + 1}`, name: f.name })), place: input.place.trim(),
       };
       d.participations.push(p);
       save();
@@ -1116,9 +1134,27 @@ export const mockApi: Api = {
       if (p.source !== '1365') fail(400, '1365 확인서 기록만 여기서 처리합니다.');
       if (p.status !== 'EXTERNAL_PENDING') fail(400, '검증 대기 중인 기록만 처리할 수 있습니다.');
       if (!input.approve && !(input.reason ?? '').trim()) fail(400, '반려 사유를 입력해 주세요.');
-      const work = (input.work ?? '').trim(), place = (input.place ?? '').trim(), org = (input.org ?? '').trim();
-      if (input.approve && !(work && place && org)) fail(400, '봉사 종류 · 활동 장소 · 확인 기관을 모두 입력해 주세요.');
-      if (input.approve) Object.assign(p, { verifiedWork: work, verifiedPlace: place, verifiedOrg: org, orgName: org });
+      const place = (input.place ?? '').trim(), org = (input.org ?? '').trim();
+      if (input.approve && !(place && org)) fail(400, '활동 장소 · 확인 기관을 모두 입력해 주세요.');
+      if (input.approve) {
+        // 관리자가 고친 청년 제출 정보 (서버 admin.py _apply_record_edits 와 같은 규칙). 목업은 수요처를 따로 두지 않고 확인 기관으로 표시
+        const title = (input.title ?? p.activityTitle).trim();
+        if (!title || !(input.orgName ?? p.orgName).trim()) fail(400, '봉사 제목과 수요처(기관명)를 입력해 주세요.');
+        const category = input.category ?? p.category;
+        const date = input.date ?? p.date, startTime = input.startTime ?? p.startTime, endTime = input.endTime ?? p.endTime;
+        if (date > today()) fail(400, '미래 날짜의 기록은 승인할 수 없습니다.');
+        const hours = hoursBetween(startTime, endTime);
+        if (hours <= 0 || hours > 12) fail(400, '활동 시간은 0.5~12시간이어야 합니다.');
+        const dup = d.participations.some(
+          (x) => x.id !== p.id && x.userId === p.userId && x.source === '1365' && x.status !== 'REJECTED' && x.date === date && x.activityTitle === title,
+        );
+        if (dup) fail(409, '같은 날짜에 같은 봉사 제목의 확인서 기록이 이미 있습니다.');
+        const rate = category !== p.category ? rateOf(category) : p.rateSnapshot;
+        Object.assign(p, {
+          activityTitle: title, category, date, startTime, endTime, hours, rateSnapshot: rate, weightSnapshot: 1, valueKrw: socialValue(hours, rate, 1),
+          verifiedWork: null, verifiedPlace: place, verifiedOrg: org, orgName: org, place,
+        });
+      }
       decide(p, input.approve, input.reason);
       save();
       return p;

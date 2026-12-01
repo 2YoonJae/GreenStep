@@ -173,6 +173,13 @@ class ApplicationViewOut(Camel):
     activity: ActivityOut
 
 
+class CertificateOut(Camel):
+    """첨부한 1365 확인서 한 장 (파일 자체는 관리자만 GET /admin/participations/{id}/certificates/{fileId})"""
+
+    id: str
+    name: str
+
+
 class ParticipationOut(Camel):
     """participations + 공고·기관 이름 + 사회적 가치 계산(제출 시점 스냅샷). 일시는 한국 시간 기준"""
 
@@ -195,10 +202,13 @@ class ParticipationOut(Camel):
     status: Literal["PENDING", "APPROVED", "REJECTED", "EXTERNAL_PENDING"]
     note: str = ""
     certificate_name: str | None = None
+    certificates: list[CertificateOut] = []
+    # 1365 확인서 기록 — 청년이 적은 활동 장소 (0012, 관리자가 검증하며 고칠 수 있음)
+    place: str | None = None
     reject_reason: str | None = None
     submitted_at: datetime
     reviewed_at: datetime | None
-    # 1365 확인서 기록 — 관리자가 승인하며 적은 봉사 종류 · 활동 장소 · 확인 기관 (0011)
+    # 1365 확인서 기록 — 관리자가 승인하며 적은 활동 장소 · 확인 기관 (0011). verified_work 는 예전 승인분의 봉사 종류(새 승인은 비움)
     verified_work: str | None = None
     verified_place: str | None = None
     verified_org: str | None = None
@@ -253,7 +263,7 @@ class ResumeRecordOut(Camel):
     weight: float
     value: float
     approved_at: _Date | None
-    # 0011 — 1365 기록은 관리자가 적은 활동 장소 · 봉사 종류, 확인 주체 GREENSTEP
+    # 0011 — 1365 기록은 관리자가 적은 활동 장소 · 봉사 제목, 확인 주체 GREENSTEP
     place: str = ""
     work: str = ""
     verified_by: Literal["ORG", "GREENSTEP"] = "ORG"
@@ -484,6 +494,16 @@ class ManagerIn(Camel):
     position: str = Field("", max_length=100)
 
 
+class OrgKeyCheckIn(Camel):
+    """기관 직원 가입 전 기관 코드 키 확인"""
+
+    org_key: str = Field(min_length=1, max_length=20)
+
+
+class OrgKeyCheckOut(Camel):
+    org_name: str
+
+
 class OrgSignupIn(Camel):
     """기관 직원 가입 — 관리자가 기관을 등록하며 발급한 기관 코드 키 + 직원 개인정보. 기관 정보는 받지 않음"""
 
@@ -671,12 +691,18 @@ class ActivityReviewIn(Camel):
 
 
 class RecordReviewIn(Camel):
-    """1365 확인서 검증. 승인할 때는 관리자가 봉사 종류 · 활동 장소 · 확인 기관을 직접 적음 (이력서에 표시)"""
+    """1365 확인서 검증. 승인할 때 관리자가 확인서를 보고 청년이 제출한 정보(봉사 제목 · 활동 분야 · 수요처 · 활동일 · 시간)를
+    고칠 수 있고, 활동 장소 · 확인 기관을 직접 적음 (이력서에 표시). 비워 둔 제출 정보는 청년이 쓴 값 그대로"""
 
     approve: bool
     reason: str = Field("", max_length=500)
-    work: str = Field("", max_length=200)
-    place: str = Field("", max_length=255)
+    title: str | None = Field(None, max_length=255)
+    category: Category | None = None
+    org_name: str | None = Field(None, max_length=200)
+    date: _Date | None = None
+    start_time: str | None = Field(None, pattern=HHMM)
+    end_time: str | None = Field(None, pattern=HHMM)
+    place: str = Field("", max_length=255)  # 활동 장소 — 청년이 적은 값이 기본, 관리자가 고칠 수 있음
     org: str = Field("", max_length=200)
 
 
