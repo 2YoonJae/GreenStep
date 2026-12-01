@@ -12,11 +12,11 @@ import { today, won } from '../../lib/format';
 
 /*
  * 활동 기록 제출 — 1365 활동확인서 기록만 제출합니다 (GreenStep 공고 기록 제출은 화면에서 제외).
- * 확인서를 첨부하면 「검증 대기」로 저장되고, 검증이 끝나기 전에는 이력서·집계에 반영되지 않습니다.
+ * 확인서 사진(JPG·PNG, 5MB 이하)을 첨부하면 「검증 대기」로 저장되고, GreenStep 관리자가 확인·승인하면 이력서에 반영됩니다.
  */
 
 const MAX_BYTES = 5 * 1024 * 1024;
-const ACCEPT = '.pdf,.jpg,.jpeg,.png';
+const ACCEPT = '.jpg,.jpeg,.png,image/jpeg,image/png'; // 사진 형식만
 
 const fileSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
@@ -31,7 +31,7 @@ function Preview({ hours, rate }: { hours: number; rate: number }) {
         </output>
       </div>
       <p className="calc-formula">
-        {hours > 0 ? `${hours}시간 × ${won(rate)}원 × 1.0` : '시작·종료 시간을 입력하면 계산됩니다 (0.5시간 단위)'}
+        {hours > 0 ? `${hours}시간 × ${won(rate)}원` : '시작·종료 시간을 입력하면 계산됩니다 (0.5시간 단위)'}
         <br />
         제출 시점의 단가로 고정됩니다.
       </p>
@@ -51,8 +51,8 @@ function ExternalForm() {
 
   const pick = (picked: File | null) => {
     setError('');
-    if (picked && !/\.(pdf|jpe?g|png)$/i.test(picked.name)) {
-      setError('활동확인서는 PDF·JPG·PNG 파일만 첨부할 수 있습니다.');
+    if (picked && !/\.(jpe?g|png)$/i.test(picked.name)) {
+      setError('활동확인서는 사진 파일(JPG·PNG)만 첨부할 수 있습니다.');
       picked = null;
     } else if (picked && picked.size > MAX_BYTES) {
       setError('첨부 파일은 5MB 이하만 가능합니다.');
@@ -72,7 +72,7 @@ function ExternalForm() {
     setBusy(true);
     try {
       await api.participations.submitExternal({ ...f, certificate: file });
-      notify('활동확인서를 제출했습니다. 검증 후 반영됩니다.');
+      notify('활동확인서를 제출했습니다. GreenStep 관리자가 확인한 뒤 봉사 이력서에 반영됩니다.');
       navigate('/me/records');
     } catch (err) {
       setError(errorMessage(err));
@@ -131,7 +131,7 @@ function ExternalForm() {
               </button>
             )}
           </div>
-          <p id="x-file-help" className="help">PDF·JPG·PNG, 5MB 이하. 1365 자원봉사포털 → 나의 봉사 → 실적 확인서에서 발급할 수 있습니다.</p>
+          <p id="x-file-help" className="help">사진 파일(JPG·PNG)만, 5MB 이하. 1365 자원봉사포털 → 나의 봉사 → 실적 확인서를 캡처하거나 사진으로 찍어 올려 주세요.</p>
         </div>
         {error && <p className="form-error wide" role="alert">{error}</p>}
         <div className="wide flex gap-2">
@@ -143,7 +143,7 @@ function ExternalForm() {
         <Preview hours={hours} rate={rateOf(f.category)} />
         <div className="alert warn mt-3">
           <Icon name="info" small />
-          <p className="text-[14px]">제출한 기록은 「검증 대기」 상태로 저장되며, 검증이 끝나기 전에는 이력서·집계에 반영되지 않습니다. 외부 활동은 가중치 1.0을 적용합니다.</p>
+          <p className="text-[14px]">제출한 기록은 「검증 대기」 상태로 저장되고, GreenStep 관리자가 확인서를 확인해 승인하면 봉사 이력서에 반영됩니다.</p>
         </div>
       </aside>
     </form>

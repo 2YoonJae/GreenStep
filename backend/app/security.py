@@ -15,7 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.config import settings
 
-Role = Literal["YOUTH", "ORG"]
+Role = Literal["YOUTH", "ORG", "ADMIN"]
 REFRESH_COOKIE = "gs_refresh"
 REFRESH_PATH = "/api/v1/auth"
 

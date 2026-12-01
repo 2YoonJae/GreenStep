@@ -16,6 +16,14 @@ import Dashboard from './pages/org/Dashboard';
 import OrgActivities from './pages/org/OrgActivities';
 import ActivityForm from './pages/org/ActivityForm';
 import Reports from './pages/org/Reports';
+import OrgMyPage from './pages/org/OrgMyPage';
+import AdminHome from './pages/admin/AdminHome';
+import AdminYouth from './pages/admin/AdminYouth';
+import AdminOrgs from './pages/admin/AdminOrgs';
+import AdminReview from './pages/admin/AdminReview';
+import AdminSupport from './pages/admin/AdminSupport';
+import PaymentWindow from './pages/popup/PaymentWindow';
+import { ActivityReviewWindow, AdminReportWindow, AdminResumeWindow, RecordReviewWindow } from './pages/popup/AdminWindows';
 import DocMockupWindow from './pages/popup/DocMockupWindow';
 import InfoWindow from './pages/popup/InfoWindow';
 import RejectWindow from './pages/popup/RejectWindow';
@@ -41,6 +49,12 @@ function PopupRoutes() {
       <Route path="info/:kind" element={<InfoWindow />} />
       <Route path="org/reject/:id" element={<RejectWindow />} />
       <Route path="org/applicant/:id" element={<ApplicantWindow />} />
+      <Route path="pay" element={<PaymentWindow />} />
+      <Route path="admin/applicant/:orgId/:id" element={<ApplicantWindow />} />
+      <Route path="admin/activity/:id" element={<ActivityReviewWindow />} />
+      <Route path="admin/record/:id" element={<RecordReviewWindow />} />
+      <Route path="admin/resume/:no" element={<AdminResumeWindow />} />
+      <Route path="admin/report/:id" element={<AdminReportWindow />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
@@ -72,6 +86,19 @@ function SiteRoutes() {
         <Route path="/org/activities/new" element={<ActivityForm />} />
         <Route path="/org/activities/:id/edit" element={<ActivityForm />} />
         <Route path="/org/reports" element={<Reports />} />
+        <Route path="/org/me" element={<OrgMyPage />} />
+        {/* 관리자 전용 */}
+        <Route path="/admin/login" element={<Login type="admin" />} />
+        <Route path="/admin" element={<AdminHome />} />
+        <Route path="/admin/youth" element={<AdminYouth />} />
+        <Route path="/admin/youth/:id" element={<AdminYouth />} />
+        <Route path="/admin/orgs" element={<AdminOrgs />} />
+        <Route path="/admin/orgs/new" element={<AdminOrgs mode="new" />} />
+        <Route path="/admin/orgs/:id" element={<AdminOrgs />} />
+        <Route path="/admin/orgs/:id/edit" element={<AdminOrgs mode="edit" />} />
+        <Route path="/admin/activities" element={<AdminReview />} />
+        <Route path="/admin/records" element={<AdminReview />} />
+        <Route path="/admin/support" element={<AdminSupport />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Layout>

@@ -37,12 +37,15 @@ function Body() {
   const actions = (a: Activity) => (
     <div className="flex flex-wrap justify-end gap-2">
       <Link className="button small" to={`/activities/${a.id}`}>보기</Link>
-      {(a.status === 'DRAFT' || a.status === 'RECRUITING') && <Link className="button small" to={`/org/activities/${a.id}/edit`}>수정</Link>}
-      {a.status === 'DRAFT' && (
-        <>
-          <button className="button small primary" onClick={() => act(() => api.org.setActivityStatus(a.id, 'RECRUITING'), '활동을 게시했습니다.')}>게시</button>
-          <button className="button small danger" onClick={() => confirm('임시저장한 활동을 삭제할까요?') && act(() => api.org.deleteActivity(a.id), '삭제했습니다.')}>삭제</button>
-        </>
+      {['DRAFT', 'PENDING', 'REJECTED', 'RECRUITING'].includes(a.status) && <Link className="button small" to={`/org/activities/${a.id}/edit`}>수정</Link>}
+      {(a.status === 'DRAFT' || a.status === 'REJECTED') && (
+        <button className="button small primary" onClick={() => act(() => api.org.setActivityStatus(a.id, 'RECRUITING'), '게시를 요청했습니다. 관리자가 승인하면 게시됩니다.')}>승인 요청</button>
+      )}
+      {a.status === 'PENDING' && (
+        <button className="button small" onClick={() => act(() => api.org.setActivityStatus(a.id, 'DRAFT'), '승인 요청을 취소하고 임시저장으로 돌렸습니다.')}>요청 취소</button>
+      )}
+      {['DRAFT', 'PENDING', 'REJECTED'].includes(a.status) && (
+        <button className="button small danger" onClick={() => confirm('게시 전 공고를 삭제할까요?') && act(() => api.org.deleteActivity(a.id), '삭제했습니다.')}>삭제</button>
       )}
       {a.status === 'RECRUITING' && (
         <>
@@ -62,6 +65,8 @@ function Body() {
             [
               ['ALL', '전체'],
               ['RECRUITING', '모집 중'],
+              ['PENDING', '승인 대기'],
+              ['REJECTED', '반려'],
               ['DRAFT', '임시저장'],
               ['CLOSED', '마감'],
               ['CANCELLED', '취소'],
@@ -101,6 +106,7 @@ function Body() {
                 <td>
                   <p className="font-bold">{a.title}</p>
                   <p className="text-[13px] text-muted">{CATEGORY_META[a.category].label} · {a.regionName} · 회당 {a.hoursPerSession}시간</p>
+                  {a.status === 'REJECTED' && a.reviewReason && <p className="mt-1 text-[13px] text-danger">반려 사유: {a.reviewReason}</p>}
                 </td>
                 <td className="whitespace-nowrap text-[14px]">
                   {period(a.activityStartDate, a.activityEndDate)}
@@ -116,7 +122,7 @@ function Body() {
       )}
       <p className="activity-note">
         <Icon name="info" small />
-        임시저장 공고는 작성 기관에게만 보입니다. 직무 난이도 가중치는 등록 내용으로 자동 분류한 '후보'이며, 운영자 확인 전까지 1.0으로 계산됩니다.
+        공고는 GreenStep 관리자가 승인한 뒤 게시됩니다. 신청한 가산 항목(직무 난이도·모집 부족·취약 지역)은 관리자가 승인할 때 확정되며, 그 전까지 가중치는 1.0입니다. 임시저장·승인 대기 공고는 작성 기관에게만 보입니다.
       </p>
     </>
   );
@@ -124,7 +130,7 @@ function Body() {
 
 export default function OrgActivities() {
   return (
-    <SubPage section="orgActivities" title="활동 관리" desc="모집 공고를 작성·수정하고 게시 상태를 관리하세요.">
+    <SubPage section="orgActivities" title="활동 관리" desc="모집 공고를 작성해 승인을 요청하고, 게시 상태를 관리하세요.">
       <RequireApprovedOrg>
         <Body />
       </RequireApprovedOrg>

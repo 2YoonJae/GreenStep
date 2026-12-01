@@ -8,7 +8,8 @@ import { Icon } from '../../components/Icon';
 import { Empty, ErrorBox, Loading } from '../../components/ui';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import { useToast } from '../../lib/toast';
-import { CATEGORY_META } from '../../lib/sroi';
+import { CATEGORY_META, PRICES } from '../../lib/sroi';
+import { PaymentCancelled, requestPayment } from '../../lib/payment';
 import { dateDot, num, pct, won } from '../../lib/format';
 import { FEATURED_MAX, resumeActivityKey, resumeByCategory, resumeFeatured, resumeMonths, resumeSummary } from '../../lib/resume';
 import '../../styles/resume.css';
@@ -34,6 +35,7 @@ const FOOT_TEXT = 'GreenStep : 청년의 실천을, 사회적 가치로';
 
 function ActivityCard({ a, no }: { a: ResumeActivity; no: number }) {
   const bonus = Math.round((a.weight - 1) * 10) / 10;
+  const gs = a.verifiedBy === 'GREENSTEP'; // 1365 확인서 — GreenStep 관리자 확인
   return (
     <div className="rs-card">
       <div className="rs-card-head">
@@ -67,23 +69,28 @@ function ActivityCard({ a, no }: { a: ResumeActivity; no: number }) {
             <td>
               <b>{a.orgName}</b>
               <span className="sepl">|</span>
-              <span className="dim">{a.orgType ? ORG_TYPE_LABEL[a.orgType] : '기관'} · GreenStep 심사 승인 기관</span>
+              <span className="dim">{gs ? 'GreenStep 확인 · 승인' : `${a.orgType ? ORG_TYPE_LABEL[a.orgType] : '기관'} · GreenStep 심사 승인 기관`}</span>
             </td>
           </tr>
         </tbody>
       </table>
       <div className="rs-body">
         <b>[수행 내용]</b>
-        {a.description}
-        {(a.targetGroup || a.tasks) && ` 대상: ${a.targetGroup || '—'} · 업무: ${a.tasks || '—'}.`}
+        {gs ? a.tasks || '—' : a.description}
+        {!gs && (a.targetGroup || a.tasks) && ` 대상: ${a.targetGroup || '—'} · 업무: ${a.tasks || '—'}.`}
       </div>
       <div className="rs-card-foot rs-num">
         <span>
-          표준 단가 <b>{won(a.rate)}원</b> · 직무 난이도: <b>{bonus > 0 ? `상 (+${bonus.toFixed(1)})` : '일반 (0.0)'}</b> ·{' '}
-          <span className="rs-chip">적용 가중치 {a.weight.toFixed(1)}</span>
+          표준 단가 <b>{won(a.rate)}원</b>
+          {!gs && (
+            <>
+              {' '}· 직무 난이도: <b>{bonus > 0 ? `상 (+${bonus.toFixed(1)})` : '일반 (0.0)'}</b> · <span className="rs-chip">적용 가중치 {a.weight.toFixed(1)}</span>
+            </>
+          )}
         </span>
         <span>
-          <span className="rs-ok">[기관 승인 완료]</span> 기관 담당자 승인{a.lastApprovedAt ? ` · 최종 ${dateDot(a.lastApprovedAt)}` : ''}
+          <span className="rs-ok">{gs ? '[GreenStep 확인 · 승인]' : '[기관 승인 완료]'}</span> {gs ? '1365 활동확인서 확인' : '기관 담당자 승인'}
+          {a.lastApprovedAt ? ` · 최종 ${dateDot(a.lastApprovedAt)}` : ''}
         </span>
       </div>
     </div>
@@ -94,7 +101,9 @@ function ActivityCard({ a, no }: { a: ResumeActivity; no: number }) {
 function RecordCard({ r, a, no }: { r: ResumeRecord; a: ResumeActivity | undefined; no: number }) {
   const bonus = Math.round((r.weight - 1) * 10) / 10;
   const rate = r.rate || (r.hours && r.weight ? r.value / (r.hours * r.weight) : 0);
-  const work = a && (a.targetGroup || a.tasks) ? `대상: ${a.targetGroup || '—'} · 업무: ${a.tasks || '—'}` : a?.description || a?.summary || '';
+  const gs = r.verifiedBy === 'GREENSTEP'; // 1365 확인서 — 관리자가 적은 봉사 종류 · 장소 · 확인 기관
+  const work = r.work || (a && (a.targetGroup || a.tasks) ? `대상: ${a.targetGroup || '—'} · 업무: ${a.tasks || '—'}` : a?.description || a?.summary || '');
+  const place = r.place || a?.address || '—';
   return (
     <div className="rs-card">
       <div className="rs-card-head">
@@ -121,14 +130,14 @@ function RecordCard({ r, a, no }: { r: ResumeRecord; a: ResumeActivity | undefin
           </tr>
           <tr>
             <th scope="row">활동장소</th>
-            <td>{a?.address || '—'}</td>
+            <td>{place}</td>
           </tr>
           <tr>
             <th scope="row">확인기관</th>
             <td>
               <b>{r.orgName}</b>
               <span className="sepl">|</span>
-              <span className="dim">{a?.orgType ? ORG_TYPE_LABEL[a.orgType] : '기관'} · GreenStep 심사 승인 기관</span>
+              <span className="dim">{gs ? 'GreenStep 확인 · 승인' : `${a?.orgType ? ORG_TYPE_LABEL[a.orgType] : '기관'} · GreenStep 심사 승인 기관`}</span>
             </td>
           </tr>
         </tbody>
@@ -141,11 +150,16 @@ function RecordCard({ r, a, no }: { r: ResumeRecord; a: ResumeActivity | undefin
       )}
       <div className="rs-card-foot rs-num">
         <span>
-          표준 단가 <b>{won(rate)}원</b> · 직무 난이도: <b>{bonus > 0 ? `상 (+${bonus.toFixed(1)})` : '일반 (0.0)'}</b> ·{' '}
-          <span className="rs-chip">적용 가중치 {r.weight.toFixed(1)}</span>
+          표준 단가 <b>{won(rate)}원</b>
+          {!gs && (
+            <>
+              {' '}· 직무 난이도: <b>{bonus > 0 ? `상 (+${bonus.toFixed(1)})` : '일반 (0.0)'}</b> · <span className="rs-chip">적용 가중치 {r.weight.toFixed(1)}</span>
+            </>
+          )}
         </span>
         <span>
-          <span className="rs-ok">[기관 승인 완료]</span> 기관 담당자 승인{r.approvedAt ? ` · ${dateDot(r.approvedAt)}` : ''}
+          <span className="rs-ok">{gs ? '[GreenStep 확인 · 승인]' : '[기관 승인 완료]'}</span> {gs ? '1365 활동확인서 확인' : '기관 담당자 승인'}
+          {r.approvedAt ? ` · ${dateDot(r.approvedAt)}` : ''}
         </span>
       </div>
     </div>
@@ -348,18 +362,11 @@ export function ResumeSheets({ doc }: { doc: ResumeDoc }) {
                   </div>
                 )}
               </section>
-              <section className="rs-sec" style={{ marginBottom: 0 }}>
-                {last && (doc.pendingCount > 0 || doc.rejectedCount > 0) && (
-                  <p className="rs-note" style={{ marginTop: 8 }}>
-                    ※ 승인 대기 {doc.pendingCount}건과 반려 {doc.rejectedCount}건은 이력서에 반영하지 않았습니다.
-                  </p>
-                )}
-              </section>
             </div>
             {last ? (
               <footer className="rs-final">
                 <div>
-                  <p>위 기록은 각 활동 기관 담당자의 승인을 거친 GreenStep 확인 기록임을 증명합니다.</p>
+                  <p>위 기록은 각 활동 기관 담당자의 승인 또는 GreenStep의 1365 활동확인서 확인을 거친 GreenStep 확인 기록임을 증명합니다.</p>
                   <p>• 사회적 가치는 기록 제출 시점의 표준 단가와 기관 가중치 스냅샷으로 산정한 추정값이며, 금전 지급을 의미하지 않습니다.</p>
                 </div>
                 <div className="rs-issuer">
@@ -437,11 +444,14 @@ function Body() {
     }
     setBusy(true);
     try {
-      latest.setData(await api.resume.issue({ featured: selected }));
+      // 발급할 때마다 결제 (목업 결제 창)
+      const paymentMethod = await requestPayment('resume', '봉사 이력서 발급 1건', PRICES.resume);
+      latest.setData(await api.resume.issue({ featured: selected, paymentMethod }));
       setPicked(null);
-      notify('봉사 이력서를 발급했습니다. 확인번호가 부여되었습니다.');
+      notify('결제가 완료되어 봉사 이력서를 발급했습니다. 확인번호가 부여되었습니다.');
     } catch (e) {
-      notify(errorMessage(e));
+      if (!(e instanceof PaymentCancelled)) notify(errorMessage(e));
+      else notify('결제를 취소했습니다.');
     } finally {
       setBusy(false);
     }
@@ -457,10 +467,11 @@ function Body() {
             {newer > 0 && ` · 발급 이후 새로 승인된 기록 ${newer}건 (다시 발급하면 반영)`}
             {latest.data && !latest.data.records?.length && ' · 이 발급본에는 회차별 전체 내역이 없습니다 (새로 발급하면 포함)'}
           </p>
+          <p className="text-[13px] text-muted">발급할 때마다 {won(PRICES.resume)}원이 결제됩니다. 결제 창에서 결제하면 바로 확인번호가 부여됩니다.</p>
         </div>
         <button className="button primary" onClick={issue} disabled={busy || approved.length === 0}>
           <Icon name="file" />
-          {busy ? '발급 중…' : latest.data ? '새로 발급' : '이력서 발급'}
+          {busy ? '결제·발급 중…' : `${latest.data ? '새로 발급' : '이력서 발급'} (${won(PRICES.resume)}원)`}
         </button>
         {latest.data && (
           <button className="button" onClick={() => window.print()}>

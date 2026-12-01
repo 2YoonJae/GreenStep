@@ -19,8 +19,11 @@ export function resumeFeatured(doc: ResumeDoc): ResumeActivity[] {
 import { CATEGORIES, CATEGORY_META } from './sroi';
 import { num, pct, won } from './format';
 
+/** 확인 주체 — 1365 확인서 기록은 GreenStep 관리자, 공고 기록은 기관 */
+const verifier = (p: Participation): 'ORG' | 'GREENSTEP' => (p.source === '1365' ? 'GREENSTEP' : 'ORG');
+
 /**
- * 봉사 이력서 집계 — 기관 승인(APPROVED) 기록만, 공고별로 묶음.
+ * 봉사 이력서 집계 — 승인(APPROVED) 기록만(기관 승인 · 1365 관리자 확인), 공고별로 묶음.
  * http 모드는 서버(backend/app/routers/youth.py _build_resume)가 같은 규칙으로 만들고, 여기 함수는 mock 모드 발급에 씁니다.
  */
 export function buildResumeDoc(input: {
@@ -55,11 +58,11 @@ export function buildResumeDoc(input: {
       category: a?.category ?? first.category,
       orgName: a?.orgName ?? first.orgName,
       orgType: org?.organizationType ?? null,
-      address: a?.address || a?.regionName || '',
+      address: a ? a.address || a.regionName || '' : first.verifiedPlace ?? '',
       description: a?.description ?? '',
       summary: a?.summary ?? '',
       targetGroup: a?.targetGroup ?? '',
-      tasks: a?.tasks ?? '',
+      tasks: a ? a.tasks : first.verifiedWork ?? '',
       hoursPerSession: a?.hoursPerSession ?? first.hours,
       difficultyReason: a?.difficultyReason ?? null,
       sessions: recs.length,
@@ -70,6 +73,7 @@ export function buildResumeDoc(input: {
       firstDate: first.date,
       lastDate: recs[recs.length - 1].date,
       lastApprovedAt: reviewed.at(-1) ?? null,
+      verifiedBy: verifier(first),
     };
   });
   cards.sort((a, b) => a.firstDate.localeCompare(b.firstDate));
@@ -114,6 +118,9 @@ export function buildResumeDoc(input: {
           weight: p.weightSnapshot,
           value: p.valueKrw,
           approvedAt: p.reviewedAt?.slice(0, 10) ?? null,
+          place: a ? a.address || a.regionName || '' : p.verifiedPlace ?? '',
+          work: a ? (a.targetGroup || a.tasks ? `대상: ${a.targetGroup || '—'} · 업무: ${a.tasks || '—'}` : a.description) : p.verifiedWork ?? '',
+          verifiedBy: verifier(p),
         };
       }),
   };

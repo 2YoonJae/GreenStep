@@ -8,7 +8,6 @@ import { openPopup } from '../lib/popup';
 import { ActivityCard, Calculator, Empty, ErrorBox, Loading } from '../components/ui';
 import { useAsync } from '../lib/useAsync';
 import { useSaved } from '../lib/saved';
-import { useToast } from '../lib/toast';
 import { num, won } from '../lib/format';
 import { CATEGORY_META, CATEGORIES } from '../lib/sroi';
 import { SEED_REGIONS } from '../data/seed';
@@ -17,7 +16,6 @@ type Filter = 'all' | 'closing' | Category;
 
 export default function Home() {
   const navigate = useNavigate();
-  const notify = useToast();
   const saved = useSaved();
   const [region, setRegion] = useState<Region | ''>('');
   const [category, setCategory] = useState<Category | ''>('');
@@ -39,10 +37,7 @@ export default function Home() {
     navigate(`/activities?${p}`);
   };
 
-  const toggleSave = (id: string) => {
-    const added = saved.toggle(id);
-    notify(added ? '관심 활동에 저장했습니다.' : '관심 활동에서 삭제했습니다.');
-  };
+  const toggleSave = (id: string) => saved.toggle(id);
 
   return (
     <>

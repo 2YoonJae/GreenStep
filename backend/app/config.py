@@ -16,10 +16,13 @@ class Settings:
     refresh_ttl_days: int = int(os.getenv("REFRESH_TTL_DAYS", "14"))
     # HTTPS 로 서비스할 때 true (refresh 쿠키 Secure 속성)
     cookie_secure: bool = _bool("COOKIE_SECURE", False)
-    # 데모 기능: 데모 계정 시드 + 기관 심사 승인 버튼 API
+    # 데모 기능: 데모 계정·기록 시드
     demo_mode: bool = _bool("DEMO_MODE", True)
     # 1365 활동확인서 등 증빙 파일 저장 폴더 (비공개 — 웹으로 서비스하지 않음). Docker 는 볼륨 /data/uploads
     upload_dir: str = os.getenv("UPLOAD_DIR", "uploads")
+    # 관리자 계정 — 관리자가 하나도 없을 때만 시작 시 이 값으로 만듦. 공개 서버에서는 반드시 바꾸고, 로그인 후 비밀번호도 변경
+    admin_login_id: str = os.getenv("ADMIN_LOGIN_ID", "admin")
+    admin_password: str = os.getenv("ADMIN_PASSWORD", "admin1!")
 
 
 settings = Settings()

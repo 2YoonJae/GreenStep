@@ -9,15 +9,17 @@ import {
   type ActivityInput,
   type Category,
   type Region,
+  type WeightFlags,
 } from '../../data/types';
 import { SubPage } from '../../components/SubPage';
 import { RequireApprovedOrg } from '../../components/Guards';
 import { ErrorBox, Loading } from '../../components/ui';
+import { Icon } from '../../components/Icon';
 import { errorMessage } from '../../lib/useAsync';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../../lib/toast';
 import { judgeDifficulty } from '../../lib/difficulty';
-import { CATEGORY_META, CATEGORIES, rateOf, socialValue, WEIGHT_RULES } from '../../lib/sroi';
+import { CATEGORY_META, CATEGORIES, rateOf, socialValue, WEIGHT_RULES, weightOf } from '../../lib/sroi';
 import { today, won } from '../../lib/format';
 
 const addDays = (iso: string, n: number) => {
@@ -39,8 +41,10 @@ function guessRegion(address: string): { region: Region; regionName: string } {
  *   activities       : title · category · description · recruit_start_date · recruit_end_date · capacity
  *                      activity_start_date · activity_end_date · region_code · region_name · address · status
  *   activity_details : summary · hours_per_session · target_group · tasks · individual_support
+ *                      weight_difficulty · weight_shortage · weight_vulnerable · weight_note (가산 항목 '신청')
  * 서버가 정하는 값: activity_id · organization_id · source_type(GREENSTEP) · external_* · applicant_count ·
  *                   weight · weight_status · difficulty_reason · view_count · created_at · updated_at
+ * 게시를 요청하면 관리자 승인 대기 → 관리자가 승인하면 게시되고 가산 항목(가중치)이 확정됩니다.
  */
 function Body() {
   const { id } = useParams();
@@ -53,7 +57,7 @@ function Body() {
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [locked, setLocked] = useState<{ applicantCount: number; confirmed: boolean; recruiting: boolean }>({ applicantCount: 0, confirmed: false, recruiting: false });
+  const [locked, setLocked] = useState<{ applicantCount: number; weight: number; recruiting: boolean; reviewReason: string | null }>({ applicantCount: 0, weight: 1, recruiting: false, reviewReason: null });
   const start = guessRegion(org.address);
   const [f, setF] = useState<ActivityInput>({
     title: '', description: '', category: 'care',
@@ -61,7 +65,7 @@ function Body() {
     activityStartDate: addDays(today(), 14), activityEndDate: addDays(today(), 28),
     regionCode: REGION_CODE[start.region], regionName: start.regionName, address: org.address,
     status: 'RECRUITING',
-    details: { summary: '', hoursPerSession: 3, targetGroup: '', tasks: '', individualSupport: false },
+    details: { summary: '', hoursPerSession: 3, targetGroup: '', tasks: '', individualSupport: false, weightFlags: { difficulty: false, shortage: false, vulnerable: false }, weightNote: '' },
   });
 
   useEffect(() => {
@@ -77,10 +81,10 @@ function Body() {
           status: a.status === 'DRAFT' ? 'DRAFT' : 'RECRUITING',
           details: {
             summary: a.summary, hoursPerSession: a.hoursPerSession, targetGroup: a.targetGroup, tasks: a.tasks,
-            individualSupport: a.individualSupport,
+            individualSupport: a.individualSupport, weightFlags: { ...a.weightFlags }, weightNote: a.weightNote ?? '',
           },
         });
-        setLocked({ applicantCount: a.applicantCount, confirmed: a.weightStatus === 'CONFIRMED', recruiting: a.status === 'RECRUITING' });
+        setLocked({ applicantCount: a.applicantCount, weight: a.weight, recruiting: a.status === 'RECRUITING', reviewReason: a.status === 'REJECTED' ? a.reviewReason : null });
       })
       .catch((e) => setLoadError(errorMessage(e)))
       .finally(() => setLoading(false));
@@ -94,9 +98,12 @@ function Body() {
   const d = f.details;
   const region = regionOfCode(f.regionCode);
   const judge = judgeDifficulty(d);
-  const keepConfirmed = locked.confirmed && judge.candidate;
-  const weightNow = keepConfirmed ? 1.2 : 1;
+  const flagsLocked = locked.recruiting; // 승인된(모집 중) 공고는 가산 항목을 바꿀 수 없음
+  const requestedWeight = weightOf(d.weightFlags);
+  const weightNow = flagsLocked ? locked.weight : 1;
   const value = socialValue(d.hoursPerSession, rateOf(f.category), weightNow);
+  const anyFlag = d.weightFlags.difficulty || d.weightFlags.shortage || d.weightFlags.vulnerable;
+  const setFlag = (k: keyof WeightFlags, v: boolean) => setD('weightFlags', { ...d.weightFlags, [k]: v });
 
   /** 시·도를 바꾸면 지역명의 시·도 부분도 맞춰 줌 */
   const changeRegion = (r: Region) => {
@@ -112,12 +119,13 @@ function Body() {
     if (f.recruitEndDate > f.activityEndDate) return setError('모집 마감일은 활동 종료일 이전이어야 합니다.');
     if (!f.regionName.trim()) return setError('지역명을 입력해 주세요.');
     if (!d.targetGroup.trim() || !d.tasks.trim()) return setError('대상자와 수행 업무를 입력해 주세요. 가중치 판단에 사용됩니다.');
+    if (!flagsLocked && anyFlag && !d.weightNote.trim()) return setError('가산 항목을 신청하려면 신청 사유를 입력해 주세요.');
     setBusy(true);
     try {
       const input: ActivityInput = { ...f, status };
       if (editing) await api.org.updateActivity(id!, input);
       else await api.org.createActivity(input);
-      notify(status === 'DRAFT' ? '임시저장했습니다. 기관에게만 보입니다.' : editing ? '공고를 수정했습니다.' : '공고를 게시했습니다.');
+      notify(status === 'DRAFT' ? '임시저장했습니다. 기관에게만 보입니다.' : locked.recruiting ? '공고를 수정했습니다.' : '게시를 요청했습니다. GreenStep 관리자가 승인하면 공고가 게시됩니다.');
       navigate('/org/activities');
     } catch (e) {
       setError(errorMessage(e));
@@ -134,6 +142,12 @@ function Body() {
   return (
     <form className="grid gap-10" style={{ gridTemplateColumns: 'minmax(0,1fr) 380px' }} onSubmit={submit} noValidate>
       <div className="flex flex-col gap-8">
+        {locked.reviewReason && (
+          <div className="alert warn">
+            <Icon name="info" small />
+            <p className="flex-1 text-[14px]"><strong>관리자 반려 사유</strong> · {locked.reviewReason} — 내용을 고친 뒤 다시 승인을 요청해 주세요.</p>
+          </div>
+        )}
         {/* ───── activities ───── */}
         <section className="form-grid">
           <h2 className="wide text-lg font-bold">기본 정보</h2>
@@ -209,7 +223,7 @@ function Body() {
         <section className="form-grid">
           <div className="wide">
             <h2 className="text-lg font-bold">공고 상세 · 사회적 가치 산정 정보</h2>
-            <p className="mt-1 text-[14px] text-muted">회당 시간으로 1회 사회적 가치를 계산하고, 대상자 · 수행 업무 · 1:1 지원 여부로 직무 난이도 가중치(+0.2) 후보를 자동 분류합니다. 가중치 값은 운영자가 확인 후 설정하며 기관은 직접 정할 수 없습니다.</p>
+            <p className="mt-1 text-[14px] text-muted">회당 시간으로 1회 사회적 가치를 계산합니다. 대상자 · 수행 업무 · 1:1 지원 여부는 직무 난이도 자동 분류(참고용)에 쓰입니다.</p>
           </div>
           <div className="field wide">
             <label htmlFor="a-summary">한 줄 소개</label>
@@ -234,9 +248,33 @@ function Body() {
           </label>
         </section>
 
+        <section className="form-grid">
+          <div className="wide">
+            <h2 className="text-lg font-bold">기관 가중치 신청</h2>
+            <p className="mt-1 text-[14px] text-muted">
+              해당하는 가산 항목을 고르고 사유를 적어 주세요. 가중치는 1.0에서 시작해 항목만큼 더하며 최대 1.5입니다. GreenStep 관리자가 공고를 승인할 때 항목을 확인해 최종 가중치를 확정합니다.
+            </p>
+          </div>
+          {(Object.keys(WEIGHT_RULES) as (keyof WeightFlags)[]).map((k) => (
+            <label key={k} className="check wide">
+              <input type="checkbox" checked={d.weightFlags[k]} disabled={flagsLocked} onChange={(e) => setFlag(k, e.target.checked)} />
+              <span>
+                <strong>{WEIGHT_RULES[k].label} +{WEIGHT_RULES[k].add}</strong>
+                <span className="ml-2 text-[14px] text-muted">{WEIGHT_RULES[k].desc}</span>
+                {k === 'difficulty' && judge.candidate && <span className="st st-green ml-2">자동 분류: 해당</span>}
+              </span>
+            </label>
+          ))}
+          <div className="field wide">
+            <label htmlFor="a-wnote">신청 사유{anyFlag && !flagsLocked && <span className="req">*</span>}</label>
+            <textarea id="a-wnote" rows={3} maxLength={500} disabled={flagsLocked} value={d.weightNote} onChange={(e) => setD('weightNote', e.target.value)} placeholder="예) 겨울철 방문 봉사자가 매년 정원의 절반에 못 미칩니다." />
+            {flagsLocked && <p className="help">승인된 공고의 가중치는 바꿀 수 없습니다. 바꾸려면 공고를 임시저장으로 내린 뒤 다시 승인을 요청해 주세요.</p>}
+          </div>
+        </section>
+
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="flex gap-2">
-          <button type="submit" className="button primary" disabled={busy}>{editing ? '저장하고 게시' : '게시하기'}</button>
+          <button type="submit" className="button primary" disabled={busy}>{locked.recruiting ? '저장' : '저장하고 승인 요청'}</button>
           <button type="button" className="button" disabled={busy || (locked.recruiting && locked.applicantCount > 0)} onClick={() => save('DRAFT')}>
             임시저장
           </button>
@@ -252,23 +290,23 @@ function Body() {
           {d.summary && <p className="mt-1 text-[13px] text-body">{d.summary}</p>}
 
           <div className="mt-4 border-t border-line pt-4">
-            <p className="text-[14px] font-bold">직무 난이도 자동 분류</p>
+            <p className="text-[14px] font-bold">기관 가중치</p>
             <div className="mt-2">
-              {keepConfirmed ? (
-                <span className="st st-green">운영자 확정 · 가중치 1.2 유지</span>
-              ) : judge.candidate ? (
-                <span className="st st-warn">가중치 적용 후보</span>
+              {flagsLocked ? (
+                <span className="st st-green">관리자 확정 · 가중치 {locked.weight.toFixed(1)}</span>
+              ) : anyFlag ? (
+                <span className="st st-warn">신청 가중치 {requestedWeight.toFixed(1)} · 승인 전 1.0</span>
               ) : (
-                <span className="st st-gray">해당 없음</span>
+                <span className="st st-gray">가산 항목 없음 · 1.0</span>
               )}
             </div>
-            <p className="mt-2 text-[13px] text-body">{judge.reason}</p>
+            <p className="mt-3 text-[13px] font-bold">직무 난이도 자동 분류 (참고)</p>
+            <p className="mt-1 text-[13px] text-body">{judge.reason}</p>
             <ul className="mt-2 text-[13px] text-muted">
               <li>{judge.checks.target ? '✓' : '·'} 지원이 필요한 대상</li>
               <li>{judge.checks.direct ? '✓' : '·'} 직접 지원 업무</li>
               <li>{judge.checks.individual ? '✓' : '·'} 1:1 개별 지원</li>
             </ul>
-            {locked.confirmed && !judge.candidate && <p className="mt-2 text-[13px] text-danger">내용이 바뀌어 운영자 확정이 해제되고 가중치가 1.0으로 돌아갑니다.</p>}
           </div>
 
           <div className="calc-result">
@@ -281,7 +319,7 @@ function Body() {
             </div>
             <p className="calc-formula">
               {d.hoursPerSession}시간 × {won(rateOf(f.category))}원 × {weightNow.toFixed(1)}
-              {judge.candidate && !keepConfirmed && ` · 운영자 확인 시 ×${(1 + WEIGHT_RULES.difficulty.add).toFixed(1)}`}
+              {!flagsLocked && anyFlag && ` · 승인 시 ×${requestedWeight.toFixed(1)}`}
             </p>
           </div>
         </div>
@@ -293,7 +331,7 @@ function Body() {
 export default function ActivityForm() {
   const { id } = useParams();
   return (
-    <SubPage section="orgActivities" title={id ? '공고 수정' : '새 공고 등록'} desc="봉사활동 모집 공고를 작성합니다. 임시저장한 공고는 기관에게만 보입니다.">
+    <SubPage section="orgActivities" title={id ? '공고 수정' : '새 공고 등록'} desc="봉사활동 모집 공고를 작성합니다. 승인을 요청하면 GreenStep 관리자가 확인한 뒤 게시됩니다.">
       <RequireApprovedOrg>
         <Body />
       </RequireApprovedOrg>

@@ -1,9 +1,10 @@
 """ESG 경영 보고서 API (/api/v1/org/reports) — 운영자 심사가 끝난(APPROVED) 기관만
 
-흐름: 작성 시작(DRAFT · 워터마크 미리보기) → 결제 완료(PAID, 데모 · 실결제 없음) → 발행(PUBLISHED)
+흐름: 작성 시작(DRAFT · 워터마크 미리보기) → 결제(PAID, 10,000원 목업 결제 · 실결제 없음) → 발행(PUBLISHED)
 - 집계는 자기 기관 공고의 기관 승인(APPROVED) 기록만, 봉사자 개인정보 없이 인원수만
 - 발행하면 그 시점 집계를 snapshot 으로 고정하고 확인번호(GS-연도-순번-코드) 부여 → /verify 조회
-- 발행 후 수정은 새 버전(결제 완료 상태로 복사, 새 확인번호)
+- 발행 후 수정은 새 버전(새 확인번호). 한 번 결제로 발행 후 수정 3번까지 무료(결제 완료 상태로 복사),
+  3번을 넘기면 새 버전은 작성 중(DRAFT)으로 시작해 다시 결제 (esg_reports.revision 0~3)
 - 기관 소개(intro)는 기관이 직접 작성. 새 보고서는 기관 기본 소개(organization_profiles.intro)로 채워 시작
 - AI 초안: 인사말 · 기관 소개만, 섹션당 3회. 모델 미정 → 현재는 문장 틀(숫자는 자리 표시로만)
 """
@@ -20,6 +21,7 @@ from app import models as m
 from app import schemas as s
 from app.db import get_db
 from app.deps import OrgContext, parse_uuid, require_org
+from app.domain import REPORT_FREE_REVISIONS, REPORT_PRICE
 from app.records import kst, latest_calcs, minutes, today_kst
 
 router = APIRouter(prefix="/org/reports")
@@ -108,6 +110,7 @@ def build_snapshot(db: Session, org: m.Organization, year: int) -> s.ReportSnaps
 def report_out(r: m.EsgReport) -> s.CsrReportOut:
     return s.CsrReportOut(
         id=str(r.report_id), org_id=str(r.organization_id), year=r.year, version=r.version, theme=r.design, status=r.status,
+        revision=r.revision,
         sections=s.ReportSectionsOut(**{f: getattr(r, f) for f in SECTION_FIELDS}),
         ai_usage=s.AiUsageOut(greeting=r.ai_usage_greeting, intro=r.ai_usage_intro),
         snapshot=s.ReportSnapshotOut.model_validate(r.snapshot) if r.snapshot else None,
@@ -202,13 +205,19 @@ def update_report(report_id: str, body: s.ReportUpdateIn, ctx: OrgContext = Depe
 
 
 @router.post("/{report_id}/pay", response_model=s.CsrReportOut)
-def mark_paid(report_id: str, ctx: OrgContext = Depends(require_org), db: Session = Depends(get_db)):
-    """데모 — 실결제 없이 결제 완료 처리 (가격 미정)"""
+def mark_paid(report_id: str, body: s.PayIn, ctx: OrgContext = Depends(require_org), db: Session = Depends(get_db)):
+    """목업 결제 10,000원 — 실결제 없이 결제 내역(payments)을 남기고 결제 완료 처리. 무료 수정 횟수는 처음부터"""
     r = _own(db, ctx, report_id, lock=True)
     if r.status != "DRAFT":
         raise HTTPException(400, "이미 결제된 보고서입니다.")
+    now = datetime.now(timezone.utc)
     r.status = "PAID"
-    r.paid_at = datetime.now(timezone.utc)
+    r.paid_at = now
+    r.revision = 0
+    db.add(m.Payment(
+        user_id=ctx.member.user_id, organization_id=ctx.org.organization_id, kind="REPORT", target_id=r.report_id,
+        amount_krw=REPORT_PRICE, method=body.method, paid_at=now,
+    ))
     return _save(db, r, "결제 처리에 실패했습니다.")
 
 
@@ -245,15 +254,18 @@ def publish(report_id: str, ctx: OrgContext = Depends(require_org), db: Session 
 
 @router.post("/{report_id}/versions", response_model=s.CsrReportOut, status_code=201)
 def new_version(report_id: str, ctx: OrgContext = Depends(require_org), db: Session = Depends(get_db)):
-    """발행본을 고치려면 새 버전 — 본문·디자인을 복사해 결제 완료 상태로 시작 (발행하면 새 확인번호)"""
+    """발행본을 고치려면 새 버전 — 본문·디자인 복사 (발행하면 새 확인번호).
+    무료 수정이 남았으면(revision < 3) 결제 완료 상태로, 다 썼으면 작성 중(DRAFT)으로 시작해 다시 결제"""
     base = _own(db, ctx, report_id)
     if base.status != "PUBLISHED":
         raise HTTPException(400, "발행된 보고서만 새 버전을 만들 수 있습니다.")
     if _has_open(db, base.organization_id, base.year):
         raise HTTPException(409, "작성 중인 새 버전이 이미 있습니다.")
+    free = base.revision < REPORT_FREE_REVISIONS
     r = m.EsgReport(
         organization_id=base.organization_id, year=base.year, version=_next_version(db, base.organization_id, base.year),
-        design=base.design, status="PAID", paid_at=datetime.now(timezone.utc),
+        design=base.design, status="PAID" if free else "DRAFT", paid_at=base.paid_at if free else None,
+        revision=base.revision + 1 if free else 0,
         **{f: getattr(base, f) for f in SECTION_FIELDS},
     )
     db.add(r)

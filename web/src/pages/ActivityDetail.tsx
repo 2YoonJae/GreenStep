@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { SubPage } from '../components/SubPage';
 import { Icon } from '../components/Icon';
-import { Calculator, ErrorBox, Loading, ActivityStatusBadge } from '../components/ui';
+import { Calculator, ErrorBox, Loading, ActivityStatusBadge, weightFlagText } from '../components/ui';
 import { errorMessage, useAsync } from '../lib/useAsync';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../lib/toast';
@@ -60,7 +60,7 @@ export default function ActivityDetail() {
           1365 원문에서 신청하기
           <Icon name="arrow" />
         </a>
-        <p className="mt-3 text-[13px] text-muted">신청과 담당자 연락처 확인은 1365 자원봉사포털에서 합니다. 활동 후 1365 활동확인서를 「활동 기록 제출 → 외부(1365) 활동」으로 올리면 검증 후 사회적 가치로 반영됩니다.</p>
+        <p className="mt-3 text-[13px] text-muted">신청과 담당자 연락처 확인은 1365 자원봉사포털에서 합니다. 활동 후 1365 활동확인서를 「활동 기록 제출」로 올리면 GreenStep 관리자가 확인한 뒤 봉사 이력서에 반영됩니다.</p>
       </>
     );
   } else if (mine) {
@@ -69,8 +69,8 @@ export default function ActivityDetail() {
         이 활동 수정하기
       </Link>
     );
-  } else if (session?.role === 'ORG') {
-    cta = <p className="text-[15px] text-muted">기관 계정은 활동을 신청할 수 없습니다.</p>;
+  } else if (session?.role === 'ORG' || session?.role === 'ADMIN') {
+    cta = <p className="text-[15px] text-muted">{session.role === 'ADMIN' ? '관리자 계정' : '기관 계정'}은 활동을 신청할 수 없습니다.</p>;
   } else {
     cta = (
       <button className={`button w-full ${a.applied ? '' : 'primary'}`} disabled={busy || (!a.applied && (!open || full))} onClick={apply}>
@@ -86,7 +86,7 @@ export default function ActivityDetail() {
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <span className="st st-blue">{CATEGORY_META[a.category].label}</span>
             {a.sourceType === '1365' && <span className="st st-violet">1365 공고</span>}
-            {mine && <ActivityStatusBadge status={a.status} />}
+            {(mine || session?.role === 'ADMIN') && <ActivityStatusBadge status={a.status} />}
             <span className={`st ${open ? (left <= 3 ? 'st-danger' : 'st-green') : 'st-gray'}`}>{open ? `모집 중 · ${dday(a.recruitEndDate)}` : '모집 마감'}</span>
           </div>
           <h2 className="text-[28px] font-bold leading-snug">{a.title}</h2>
@@ -105,6 +105,7 @@ export default function ActivityDetail() {
               <>
                 <div><dt>대상자</dt><dd>{a.targetGroup || '—'}</dd></div>
                 <div><dt>수행 업무</dt><dd>{a.tasks || '—'}{a.individualSupport ? ' · 1:1 개별 지원' : ''}</dd></div>
+                <div><dt>기관 가중치</dt><dd>{a.weight.toFixed(1)}{a.weightStatus === 'CONFIRMED' ? ` · ${weightFlagText(a.weightFlags)}` : a.weightStatus === 'CANDIDATE' ? ' · 가산 신청 중(관리자 확인 전)' : ''}</dd></div>
               </>
             )}
           </dl>
@@ -137,7 +138,7 @@ export default function ActivityDetail() {
             {a.applied && <p className="mt-3 text-[13px] text-green">✓ 신청 완료 · 활동 후 기관이 활동을 확인·승인하면 봉사 이력서에 바로 반영됩니다.</p>}
             <button
               className="button secondary mt-3 w-full"
-              onClick={() => notify(saved.toggle(a.id) ? '관심 활동에 저장했습니다.' : '관심 활동에서 삭제했습니다.')}
+              onClick={() => saved.toggle(a.id)}
             >
               <Icon name="bookmark" />
               {saved.has(a.id) ? '관심 활동 저장 해제' : '관심 활동 저장'}

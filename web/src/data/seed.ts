@@ -4,6 +4,7 @@ import { REGION_CODE } from './types';
 import type {
   Activity,
   ActivitySource,
+  AdminAccount,
   ActivityStatus,
   Application,
   Category,
@@ -25,6 +26,9 @@ const T0 = '2026-01-05T09:00:00.000Z';
 /* ───────── 계정 ───────── */
 // 데모 비밀번호는 모두 demo1234. 목업 API는 SHA-256 해시로 비교(실서버는 argon2).
 export const DEMO_PASSWORD = 'demo1234';
+/** 관리자 계정 admin / admin1! (서버 ADMIN_LOGIN_ID · ADMIN_PASSWORD 기본값과 같음) */
+export const ADMIN_PASSWORD = 'admin1!';
+export const seedAdmins: AdminAccount[] = [{ id: 'admin1', loginId: 'admin', name: 'GreenStep 관리자' }];
 
 const user = (id: string, email: string, name: string, school: string, targetField: string): User => ({
   id, email, name, accountStatus: 'ACTIVE', createdAt: T0, updatedAt: T0, school, targetField, marketingConsent: false,
@@ -60,14 +64,14 @@ export const seedOrgs: Organization[] = [
   org({ id: 'o6', name: '경기 함께동물보호소', organizationType: 'WELFARE_FACILITY', businessNo: '1428210006', address: '경기 용인시 처인구 보호소길 3', intro: '유기동물 보호와 입양을 돕는 민간 보호소입니다.' }),
 ];
 
-/** 기관 회원가입 시연용 기관 코드 키 (서버 backend/app/seed.py DEMO_ORG_KEYS 와 같은 값) */
-export const seedOrgKeys: OrgKey[] = ['GS-DEMO-0001', 'GS-DEMO-0002', 'GS-DEMO-0003'].map((keyCode) => ({
-  keyCode, organizationId: null, issuedAt: T0, usedAt: null,
-}));
+/** 기관 코드 키 — 기관마다 1개 (관리자가 기관 등록 때 발급). 앞의 3개는 서버 backend/app/seed.py DEMO_ORG_KEYS 와 같은 값 */
+export const seedOrgKeys: OrgKey[] = [
+  ['GS-DEMO-0001', 'o1'], ['GS-DEMO-0002', 'o2'], ['GS-DEMO-0003', 'o3'], ['GS-7KQ2-NB4D', 'o4'], ['GS-M3XP-H8RT', 'o5'], ['GS-Q9WE-5ZLC', 'o6'],
+].map(([keyCode, organizationId]) => ({ keyCode, organizationId, issuedAt: T0, usedAt: ['o1', 'o2'].includes(organizationId) ? T0 : null }));
 
 export const seedMembers: OrgMember[] = [
-  { id: 'm1', userId: 'mu1', organizationId: 'o1', email: 'org@demo.kr', name: '한지민', role: 'OWNER', membershipStatus: 'ACTIVE', joinedAt: T0 },
-  { id: 'm2', userId: 'mu2', organizationId: 'o2', email: 'mapo@demo.kr', name: '오세훈', role: 'OWNER', membershipStatus: 'ACTIVE', joinedAt: T0 },
+  { id: 'm1', userId: 'mu1', organizationId: 'o1', email: 'org@demo.kr', name: '한지민', role: 'OWNER', membershipStatus: 'ACTIVE', joinedAt: T0, phone: '010-0000-0000', department: '지역복지팀', position: '팀장' },
+  { id: 'm2', userId: 'mu2', organizationId: 'o2', email: 'mapo@demo.kr', name: '오세훈', role: 'OWNER', membershipStatus: 'ACTIVE', joinedAt: T0, phone: '010-0000-0001', department: '교육사업팀', position: '매니저' },
 ];
 
 /* ───────── 활동 ───────── */
@@ -123,6 +127,9 @@ const act = ({ orgId, region, district, startDate, endDate, deadline, appliedCou
   weightStatus: 'NONE',
   weightFlags: { difficulty: false, shortage: false, vulnerable: false },
   views: 0,
+  weightNote: '',
+  reviewReason: null,
+  reviewedAt: null,
   ...a,
 });
 const confirmed = { weight: 1.2, weightStatus: 'CONFIRMED' as const, weightFlags: { difficulty: true, shortage: false, vulnerable: false } };
@@ -181,7 +188,17 @@ export const seedActivities: Activity[] = [
     summary: '거동이 불편한 어르신의 재활 운동과 이동을 돕습니다.', description: '물리치료사 지도 아래 어르신 한 분의 재활 운동과 이동을 보조합니다.',
     targetGroup: '거동이 불편한 어르신(환자)', tasks: '재활 보조, 이동 보조', individualSupport: true,
     difficultyReason: '도움이 필요한 대상을 1:1로 직접 지원하는 활동으로 분류되었습니다.',
-    weight: 1, weightStatus: 'CANDIDATE', weightFlags: { difficulty: false, shortage: false, vulnerable: false },
+  }),
+  // 관리자 승인 대기 공고 (가산 항목 신청)
+  act({
+    id: 'a12', orgId: 'o1', orgName: '성남 이웃돌봄복지관', title: '독거 어르신 겨울나기 안부 방문', category: 'health', region: '경기', district: '성남시',
+    startDate: '2026-12-14', endDate: '2027-02-27', deadline: '2026-12-10', hoursPerSession: 2.5, capacity: 6, status: 'PENDING',
+    summary: '홀몸 어르신 댁을 찾아 안부를 묻고 난방·건강 상태를 확인합니다.',
+    description: '복지관 재가복지팀과 함께 2인 1조로 어르신 댁을 방문합니다. 방문 기록지를 작성합니다.',
+    targetGroup: '홀몸 어르신', tasks: '1:1 가정 방문, 말벗, 건강 체크', individualSupport: true,
+    difficultyReason: '도움이 필요한 대상을 1:1로 직접 지원하는 활동으로 분류되었습니다.',
+    weightStatus: 'CANDIDATE', weightFlags: { difficulty: true, shortage: true, vulnerable: false },
+    weightNote: '겨울철 방문 봉사자가 매년 정원의 절반에 못 미쳐 모집 부족을 신청합니다. 1:1 가정 방문으로 직무 난이도도 신청합니다.',
   }),
   act({
     id: 'a9', orgId: 'o1', orgName: '성남 이웃돌봄복지관', title: '겨울방학 아동 점심 지원', category: 'care', region: '경기', district: '성남시',
@@ -285,7 +302,7 @@ many.push({
   orgId: null,
   activityId: null,
   activityTitle: '어르신 점심 배식 봉사 (1365)',
-  certificateName: '1365_활동확인서_20261025.pdf',
+  certificateName: '1365_활동확인서_20261025.jpg',
 });
 
 export const seedParticipations: Participation[] = many;
@@ -298,27 +315,29 @@ export const seedApplications: Application[] = [
 /* ───────── 고객지원 ───────── */
 
 export const seedNotices: Notice[] = [
-  { id: 'n1', pinned: true, date: '2026-11-24', title: 'GreenStep 서비스 미리보기 이용 안내', body: '이 웹은 GreenStep 기획안을 바탕으로 만든 시연 버전입니다.\n· 기관명·공고는 모두 예시입니다.\n· 데이터는 이 브라우저에만 저장되며, 다른 기기와 공유되지 않습니다.\n· 사회적 가치는 추정값이며 금전 지급을 의미하지 않습니다.' },
-  { id: 'n2', pinned: false, date: '2026-11-18', title: '직무 난이도 가중치 자동 분류 안내', body: '기관이 등록한 활동은 대상자·수행 업무·1:1 지원 여부로 직무 난이도 가중치(+0.2) 후보를 자동 분류합니다. 운영자 확인 전까지는 가중치 1.0으로 계산됩니다.' },
-  { id: 'n3', pinned: false, date: '2026-11-10', title: '1365 활동확인서 제출 기능 안내', body: '1365 자원봉사포털에서 활동한 기록도 활동확인서를 첨부해 제출할 수 있습니다. 검증이 끝나기 전까지는 이력서·집계에 반영되지 않습니다.' },
-  { id: 'n4', pinned: false, date: '2026-11-01', title: '모집 부족·취약 지역 가중치 기준 검토 중', body: '모집 부족(+0.2), 취약 지역(+0.1) 가중치는 세부 기준을 확정한 뒤 적용합니다. 현재는 직무 난이도(+0.2)만 적용합니다.' },
+  { id: 'n1', pinned: true, date: '2026-12-01', title: 'GreenStep 서비스 이용 안내', body: '청년의 봉사활동을 사회적 가치(원)로 환산해 봉사 이력서와 ESG 경영 보고서로 남기는 GreenStep에 오신 것을 환영합니다.\n· 사회적 가치는 활동 시간 × 표준 단가 × 기관 가중치로 계산한 추정값이며 금전 지급을 의미하지 않습니다.\n· 기관이 승인한 기록과 관리자가 확인한 1365 기록만 봉사 이력서에 반영됩니다.' },
+  { id: 'n2', pinned: false, date: '2026-12-01', title: '유료 서비스 가격 안내', body: '봉사 이력서 발급 1건 3,000원, ESG 경영 보고서 1건 10,000원입니다.\nESG 경영 보고서는 한 번 결제로 발행 후 3번까지 무료로 수정(새 버전)할 수 있고, 그 뒤 수정은 다시 결제합니다.' },
+  { id: 'n3', pinned: false, date: '2026-11-28', title: '기관 가중치 신청 · 공고 승인 안내', body: '기관은 공고를 등록할 때 직무 난이도(+0.2) · 모집 부족(+0.2) · 취약 지역(+0.1) 가산 항목을 사유와 함께 신청합니다.\nGreenStep 관리자가 공고를 확인해 승인하면 공고가 게시되고 가중치가 확정됩니다(최대 1.5).' },
+  { id: 'n4', pinned: false, date: '2026-11-25', title: '1365 활동확인서 제출 안내', body: '1365 자원봉사포털에서 한 봉사는 「봉사 이력서 → 활동 기록 제출」에서 활동확인서 사진(JPG·PNG, 5MB 이하)을 첨부해 제출합니다.\nGreenStep 관리자가 확인서를 확인한 뒤 봉사 종류·활동 장소·확인 기관을 기록하고 승인하면 봉사 이력서에 반영됩니다.' },
 ];
 
 export const seedFaqs: Faq[] = [
-  { id: 'f1', category: '사회적 가치', q: '사회적 가치는 어떻게 계산하나요?', a: '활동 시간 × 분야별 표준 단가 × 기관 가중치(1.0~1.5)로 계산합니다. 표준 단가는 2026년 최저임금 10,320원, 돌봄·보육은 아이돌보미 기본 시급 11,120원입니다.' },
-  { id: 'f2', category: '사회적 가치', q: '기준이 바뀌면 지난 기록의 가치도 바뀌나요?', a: '아니요. 단가와 가중치는 기록을 제출한 시점의 값으로 고정됩니다.' },
-  { id: 'f3', category: '청년', q: '봉사 이력서에는 어떤 기록이 들어가나요?', a: '주최 기관이 승인(APPROVED)한 기록만 들어갑니다. 승인 대기·반려·검증 대기 기록은 반영되지 않습니다.' },
-  { id: 'f4', category: '청년', q: '1365에서 한 봉사도 등록할 수 있나요?', a: '활동 기록 제출에서 \'외부(1365) 활동\'을 선택하고 활동확인서를 첨부하면 됩니다. 검증 후 반영됩니다.' },
-  { id: 'f5', category: '기관', q: '기관 가입 후 바로 활동을 등록할 수 있나요?', a: '사업자등록번호 확인 등 운영자 심사가 끝나면 활동을 등록할 수 있습니다. 심사 중에도 로그인과 기관 정보 확인은 가능합니다.' },
-  { id: 'f6', category: '기관', q: '가중치를 기관이 직접 정할 수 있나요?', a: '아니요. 가중치는 사회적 가치 금액을 올리기 때문에 운영자만 설정합니다. 기관이 입력한 대상자·업무 정보로 후보를 자동 분류합니다.' },
-  { id: 'f7', category: '기관', q: 'ESG 경영 보고서에는 봉사자 개인정보가 들어가나요?', a: '아니요. 보고서에는 참여 인원수만 표시합니다.' },
+  { id: 'f1', sortOrder: 1, category: '사회적 가치', q: '사회적 가치는 어떻게 계산하나요?', a: '활동 시간 × 분야별 표준 단가 × 기관 가중치(1.0~1.5)로 계산합니다. 표준 단가는 2026년 최저임금 10,320원, 돌봄·보육은 아이돌보미 기본 시급 11,120원입니다.' },
+  { id: 'f2', sortOrder: 2, category: '사회적 가치', q: '기준이 바뀌면 지난 기록의 가치도 바뀌나요?', a: '아니요. 단가와 가중치는 기록이 만들어진 시점의 값으로 고정됩니다.' },
+  { id: 'f3', sortOrder: 3, category: '청년', q: '봉사 이력서에는 어떤 기록이 들어가나요?', a: '주최 기관이 승인한 기록과 GreenStep 관리자가 확인한 1365 확인서 기록만 들어갑니다. 발급할 때마다 3,000원이 결제됩니다.' },
+  { id: 'f4', sortOrder: 4, category: '청년', q: '1365에서 한 봉사도 등록할 수 있나요?', a: '「활동 기록 제출」에서 1365 활동확인서 사진(JPG·PNG, 5MB 이하)을 첨부하면 됩니다. 관리자가 확인한 뒤 승인하면 이력서에 반영됩니다.' },
+  { id: 'f5', sortOrder: 5, category: '청년', q: '회원 탈퇴는 어떻게 하나요?', a: '마이페이지 아래쪽 「회원 탈퇴」에서 비밀번호를 확인하면 탈퇴됩니다. 개인정보는 바로 지워집니다.' },
+  { id: 'f6', sortOrder: 6, category: '기관', q: '기관 회원가입은 어떻게 하나요?', a: '먼저 GreenStep에 기관 등록을 문의해 주세요. 관리자가 기관 정보를 등록하고 기관 코드 키를 발급하면, 직원은 그 키와 본인 정보로 가입합니다.' },
+  { id: 'f7', sortOrder: 7, category: '기관', q: '가중치를 기관이 직접 정할 수 있나요?', a: '기관은 공고 등록 때 가산 항목을 사유와 함께 신청하고, GreenStep 관리자가 공고를 승인할 때 최종 가중치를 확정합니다.' },
+  { id: 'f8', sortOrder: 8, category: '기관', q: 'ESG 경영 보고서에는 봉사자 개인정보가 들어가나요?', a: '아니요. 보고서에는 참여 인원수만 표시합니다.' },
+  { id: 'f9', sortOrder: 9, category: '기타', q: '발급된 문서가 진짜인지 확인할 수 있나요?', a: '「고객지원 → 확인번호 조회」에서 문서에 적힌 확인번호를 입력하면 진위를 확인할 수 있습니다.' },
 ];
 
 /* ───────── 발행된 ESG 경영 보고서 예시 (확인번호 조회용) ───────── */
 
 export const seedReports: CsrReport[] = [
   {
-    id: 'r-seed-1', orgId: 'o2', year: 2025, version: 1, theme: 'A', status: 'PUBLISHED',
+    id: 'r-seed-1', orgId: 'o2', year: 2025, version: 1, theme: 'A', status: 'PUBLISHED', revision: 0,
     sections: { headline: '', greeting: '', signer: '', intro: '', highlights: '', plan: '' }, aiUsage: { greeting: 0, intro: 0 },
     snapshot: {
       orgId: 'o2', orgName: '마포 청년배움센터', year: 2025, totalValue: 4_458_240, totalHours: 360, youthCount: 18, approvedCount: 120, rejectedCount: 4, approvalRate: 0.968, activityCount: 3,

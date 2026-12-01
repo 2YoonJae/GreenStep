@@ -1,4 +1,4 @@
-"""누구나 보는 API — 공고 목록·상세, 플랫폼 통계 (+ 아직 DB 테이블이 없는 공지·FAQ 는 빈 목록)"""
+"""누구나 보는 API — 공고 목록·상세, 플랫폼 통계, 공지사항·자주 묻는 질문 (관리자가 관리, routers/admin.py)"""
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -34,6 +34,7 @@ def list_activities(
     region: str = "",
     category: str = "",
     source: str = "",  # GREENSTEP | 1365 (빈 값 = 전체)
+    status: str = "",  # open(모집 중) | closed(마감) | 빈 값 = 전체 (모집 중이 앞)
     sort: str = "recommended",
     bonus: bool = False,
     closing: int | None = None,
@@ -41,7 +42,8 @@ def list_activities(
     pageSize: int = 12,  # noqa: N803 — 프론트 쿼리 이름 그대로
     db: Session = Depends(get_db),
 ):
-    rows = list(db.scalars(select(m.Activity).where(m.Activity.status == "RECRUITING")).unique())
+    # 공개 공고 = 모집 중 + 마감 (임시저장·승인 대기·반려·취소는 제외)
+    rows = list(db.scalars(select(m.Activity).where(m.Activity.status.in_(("RECRUITING", "CLOSED")))).unique())
     code = REGION_CODE.get(region)
     kw = " ".join(q.split()).lower()
 
@@ -52,6 +54,10 @@ def list_activities(
         if category and a.category != category:
             return False
         if source and a.source_type != source:
+            return False
+        if status == "open" and not _is_open(a):
+            return False
+        if status == "closed" and _is_open(a):
             return False
         if bonus and (not d or d.weight_status == "NONE"):
             return False
@@ -90,10 +96,11 @@ def get_activity(activity_id: str, p: Principal | None = Depends(optional_princi
     a = db.get(m.Activity, parse_uuid(activity_id))
     if a is None:
         raise HTTPException(404, "활동을 찾을 수 없습니다.")
-    if a.status == "DRAFT":
-        # 임시저장 공고는 작성 기관에게만
+    if a.status in ("DRAFT", "PENDING", "REJECTED"):
+        # 게시 전 공고는 작성 기관과 관리자에게만
         member = db.get(m.OrgMember, p.member_id) if p and p.role == "ORG" and p.member_id else None
-        if not member or member.organization_id != a.organization_id:
+        is_admin = bool(p and p.role == "ADMIN" and db.get(m.AdminAccount, p.user_id))
+        if not is_admin and (not member or member.organization_id != a.organization_id):
             raise HTTPException(404, "활동을 찾을 수 없습니다.")
     if a.details:
         a.details.view_count += 1
@@ -133,13 +140,23 @@ def stats(db: Session = Depends(get_db)):
     return s.PlatformStatsOut(youth_count=row.youth_count, org_count=orgs or 0, total_hours=float(row.total_hours), total_value=float(row.total_value))
 
 
-# 공지·FAQ 는 아직 DB 테이블이 없음 → 빈 목록
-@router.get("/notices")
-def notices() -> list:
-    return []
+def notice_out(n: m.Notice) -> s.NoticeOut:
+    return s.NoticeOut(id=str(n.notice_id), title=n.title, body=n.body, date=n.notice_date, pinned=n.pinned)
 
 
-@router.get("/faqs")
-def faqs() -> list:
-    return []
+def faq_out(f: m.Faq) -> s.FaqOut:
+    return s.FaqOut(id=str(f.faq_id), category=f.category, q=f.question, a=f.answer, sort_order=f.sort_order)
+
+
+@router.get("/notices", response_model=list[s.NoticeOut])
+def notices(db: Session = Depends(get_db)):
+    """상단 고정 먼저, 그다음 최근 게시일 순"""
+    rows = db.scalars(select(m.Notice).order_by(m.Notice.pinned.desc(), m.Notice.notice_date.desc(), m.Notice.created_at.desc()))
+    return [notice_out(n) for n in rows]
+
+
+@router.get("/faqs", response_model=list[s.FaqOut])
+def faqs(db: Session = Depends(get_db)):
+    rows = db.scalars(select(m.Faq).order_by(m.Faq.sort_order, m.Faq.created_at))
+    return [faq_out(f) for f in rows]
 

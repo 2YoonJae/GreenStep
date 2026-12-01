@@ -51,7 +51,8 @@ class Organization(Base):
 
 
 class OrganizationKey(Base):
-    """GreenStep 이 발급한 기관 코드 키 (0004). 미사용 키만 가입에 쓸 수 있고, 한 키는 한 기관만"""
+    """기관 코드 키 (0004). 관리자가 기관 정보를 등록하며 발급 → 키 1개 = 기관 1곳, 그 기관 직원 여러 명이 이 키로 가입 (0009)
+    used_at = 처음 가입에 쓰인 시각"""
 
     __tablename__ = "organization_keys"
     key_code: Mapped[str] = mapped_column(String(20), primary_key=True)
@@ -68,6 +69,10 @@ class OrgMember(Base):
     role: Mapped[str] = mapped_column(String(30), server_default="MANAGER")
     membership_status: Mapped[str] = mapped_column(String(20), server_default="PENDING")
     joined_at: Mapped[datetime] = _now()
+    # 기관 직원 개인정보 (0009) — 가입 때 입력
+    phone: Mapped[str] = mapped_column(String(20), server_default="")
+    department: Mapped[str] = mapped_column(String(100), server_default="")
+    position: Mapped[str] = mapped_column(String(100), server_default="")
 
     user: Mapped[User] = relationship(lazy="joined")
     organization: Mapped[Organization] = relationship(lazy="joined")
@@ -151,6 +156,10 @@ class ParticipationDetail(Base):
     external_org_name: Mapped[str | None] = mapped_column(String(200))
     external_category: Mapped[str | None] = mapped_column(String(100))
     certificate_name: Mapped[str | None] = mapped_column(String(255))
+    # 관리자가 1365 확인서를 승인하며 직접 적는 정보 (0011) → 봉사 이력서 카드에 표시
+    verified_work: Mapped[str | None] = mapped_column(String(200))
+    verified_place: Mapped[str | None] = mapped_column(String(255))
+    verified_org: Mapped[str | None] = mapped_column(String(200))
 
     participation: Mapped[Participation] = relationship(back_populates="details")
 
@@ -224,6 +233,7 @@ class EsgReport(Base):
     ai_usage_greeting: Mapped[int] = mapped_column(Integer, server_default="0")
     ai_usage_intro: Mapped[int] = mapped_column(Integer, server_default="0")
     snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    revision: Mapped[int] = mapped_column(Integer, server_default="0")  # 발행 후 무료 수정 회차 0~3 (0009)
     confirm_no: Mapped[str | None] = mapped_column(String(20), unique=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -286,5 +296,70 @@ class ActivityDetail(Base):
     weight_shortage: Mapped[bool] = mapped_column(Boolean, server_default="false")
     weight_vulnerable: Mapped[bool] = mapped_column(Boolean, server_default="false")
     view_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    # 공고 심사 (0009) — 기관이 쓴 가산 항목 신청 사유 · 관리자 반려 사유 · 처리 일시
+    weight_note: Mapped[str] = mapped_column(Text, server_default="")
+    review_reason: Mapped[str | None] = mapped_column(String(500))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     activity: Mapped[Activity] = relationship(back_populates="details")
+
+
+# ───────── 관리자 · 관심 활동 · 결제 (0009) ─────────
+
+
+class AdminAccount(Base):
+    """이 표에 있는 users 행 = 관리자. 로그인 아이디는 users.email 값(예: admin)"""
+
+    __tablename__ = "admin_accounts"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.user_id"), primary_key=True)
+    created_at: Mapped[datetime] = _now()
+
+    user: Mapped[User] = relationship(lazy="joined")
+
+
+class SavedActivity(Base):
+    __tablename__ = "saved_activities"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.user_id"), primary_key=True)
+    activity_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("activities.activity_id"), primary_key=True)
+    created_at: Mapped[datetime] = _now()
+
+
+class Notice(Base):
+    """공지사항 (0011) — 관리자가 추가·수정·삭제"""
+
+    __tablename__ = "notices"
+    notice_id: Mapped[uuid.UUID] = _pk()
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text, server_default="")
+    pinned: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    notice_date: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class Faq(Base):
+    """자주 묻는 질문 (0011) — 관리자가 추가·수정·삭제"""
+
+    __tablename__ = "faqs"
+    faq_id: Mapped[uuid.UUID] = _pk()
+    category: Mapped[str] = mapped_column(String(20))
+    question: Mapped[str] = mapped_column(String(300))
+    answer: Mapped[str] = mapped_column(Text, server_default="")
+    sort_order: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = _now()
+    updated_at: Mapped[datetime] = _now()
+
+
+class Payment(Base):
+    """결제 내역 — 목업 결제(실결제 없음). kind RESUME 3,000원 / REPORT 10,000원"""
+
+    __tablename__ = "payments"
+    payment_id: Mapped[uuid.UUID] = _pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.user_id"))
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("organizations.organization_id"))
+    kind: Mapped[str] = mapped_column(String(20))
+    target_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    amount_krw: Mapped[int] = mapped_column(Integer)
+    method: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), server_default="PAID")
+    paid_at: Mapped[datetime] = _now()

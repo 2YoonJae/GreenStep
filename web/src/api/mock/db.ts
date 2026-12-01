@@ -2,17 +2,17 @@
  * 목업 DB — 백엔드(PostgreSQL)를 만들지 않는 동안 브라우저 localStorage 에 테이블을 흉내 냅니다.
  * 이 파일은 src/api/mock 안에서만 import 합니다. 화면 코드에서 직접 사용하지 마세요.
  */
-import type { Activity, Application, CsrReport, Faq, Notice, OrgKey, OrgMember, Organization, Participation, ResumeDoc, Role, User } from '../../data/types';
+import type { Activity, AdminAccount, Application, CsrReport, Faq, Notice, OrgKey, OrgMember, Organization, Participation, PayMethod, ResumeDoc, Role, User } from '../../data/types';
 import * as seed from '../../data/seed';
 
-// v4: 명칭 변경(봉사 이력서 · ESG 경영 보고서)·채용/사진 제거 반영 — 이전 저장분은 새로 생성
-const DB_KEY = 'greenstep-demo-v4';
+// v6: 공지·FAQ 관리 · 1365 관리자 확인 정보 / v5: 관리자 · 공고 심사 · 기관 직원 가입(키 1개 = 기관 1곳) · 관심 활동 · 결제 — 이전 저장분은 새로 생성
+const DB_KEY = 'greenstep-demo-v6';
 const SESSION_KEY = 'greenstep-session-v1';
 
 interface Credential {
   subjectType: Role;
-  subjectId: string; // users.id 또는 org_members.id
-  email: string;
+  subjectId: string; // users.id / org_members.id / admins.id
+  email: string; // 관리자는 로그인 아이디(admin)
   passwordHash: string; // 목업: SHA-256 / 실서버: argon2
 }
 
@@ -20,8 +20,13 @@ export interface MockDb {
   users: User[];
   organizations: Organization[];
   org_members: OrgMember[];
-  /** organization_keys — 발급한 기관 코드 키. 예전 저장분에는 없을 수 있음 */
-  org_keys?: OrgKey[];
+  /** organization_keys — 관리자가 기관마다 발급한 기관 코드 키 */
+  org_keys: OrgKey[];
+  admins: AdminAccount[];
+  /** saved_activities — 청년 관심 활동 */
+  saved: { userId: string; activityId: string; createdAt: string }[];
+  /** payments — 목업 결제 내역 */
+  payments: { id: string; userId: string; orgId: string | null; kind: 'RESUME' | 'REPORT'; targetId: string; amountKrw: number; method: PayMethod; paidAt: string }[];
   credentials: Credential[];
   activities: Activity[];
   applications: Application[];
@@ -46,15 +51,20 @@ export async function sha256(text: string): Promise<string> {
 
 async function createSeedDb(): Promise<MockDb> {
   const hash = await sha256(seed.DEMO_PASSWORD);
+  const adminHash = await sha256(seed.ADMIN_PASSWORD);
   const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
   return {
     users: clone(seed.seedUsers),
     organizations: clone(seed.seedOrgs),
     org_members: clone(seed.seedMembers),
     org_keys: clone(seed.seedOrgKeys),
+    admins: clone(seed.seedAdmins),
+    saved: [],
+    payments: [],
     credentials: [
       ...seed.seedUsers.map((u) => ({ subjectType: 'YOUTH' as const, subjectId: u.id, email: u.email, passwordHash: hash })),
       ...seed.seedMembers.map((m) => ({ subjectType: 'ORG' as const, subjectId: m.id, email: m.email, passwordHash: hash })),
+      ...seed.seedAdmins.map((a) => ({ subjectType: 'ADMIN' as const, subjectId: a.id, email: a.loginId, passwordHash: adminHash })),
     ],
     activities: clone(seed.seedActivities),
     applications: [...clone(seed.seedApplications), { id: 'ap3', activityId: 'c3', userId: 'u1', status: 'APPLIED', createdAt: '2026-10-28T10:00:00.000Z' }],

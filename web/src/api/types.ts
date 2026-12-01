@@ -10,7 +10,6 @@ import type {
   Faq,
   Notice,
   OrgDashboard,
-  OrgType,
   Organization,
   Page,
   Participation,
@@ -25,7 +24,37 @@ import type {
   User,
   VerifyResult,
   OrgApplicant,
+  OrgMember,
+  PayMethod,
+  WeightFlags,
+  AdminOverview,
+  AdminYouthRow,
+  AdminYouthDetail,
+  AdminOrgRow,
+  AdminOrgDetail,
+  AdminOrgInput,
 } from '../data/types';
+
+/** 관리자 — 공지사항 · FAQ 입력 */
+export type NoticeInput = Omit<Notice, 'id'>;
+export type FaqInput = Omit<Faq, 'id'>;
+/** 관리자 — 회원 정보 수정 (newPassword 를 채우면 비밀번호도 바꿈) */
+export interface AdminYouthInput {
+  name: string;
+  email: string;
+  school: string;
+  targetField: string;
+  newPassword?: string;
+}
+export interface AdminMemberInput {
+  name: string;
+  email: string;
+  phone: string;
+  department: string;
+  position: string;
+  role: 'OWNER' | 'MANAGER';
+  newPassword?: string;
+}
 
 /**
  * 화면이 사용하는 API 계약.
@@ -52,21 +81,26 @@ export interface YouthSignupInput {
 }
 
 /**
- * 기관 가입 → organizations(심사 대기) + organization_profiles(빈 소개) + 담당자 users + org_members(OWNER).
- * GreenStep 이 발급한 미사용 기관 코드 키(organization_keys)가 있어야 가입됩니다.
+ * 기관 직원 가입 → users + org_members. 기관 정보는 관리자가 미리 등록하고 기관 코드 키를 발급합니다.
+ * 키 1개 = 기관 1곳, 같은 기관 직원 여러 명이 같은 키로 가입 (첫 가입자 OWNER, 이후 MANAGER)
  */
 export interface OrgSignupInput {
-  /** organizations (organization_id · verification_status · created_at 은 서버가 정함) */
-  organization: {
-    name: string;
-    organizationType: OrgType;
-    address: string;
-    contactEmail: string;
-    businessNo: string;
-    businessApiKey: string; // 기관 코드 키 (organizations.business_api_key)
-  };
-  /** 담당자 계정 → users, org_members(role=OWNER, membership_status=ACTIVE) */
-  manager: { name: string; email: string; password: string };
+  orgKey: string;
+  manager: { name: string; email: string; password: string; phone: string; department: string; position: string };
+}
+
+/** 기관이 직접 고칠 수 있는 기관 정보 (보낸 것만) — 기관명·유형·사업자번호는 관리자만 */
+export interface OrgProfileInput {
+  intro?: string;
+  address?: string;
+  contactEmail?: string;
+}
+
+export interface OrgMemberInput {
+  name: string;
+  phone: string;
+  department: string;
+  position: string;
 }
 
 /** 기관이 신청자의 활동을 직접 확인 — 기록 생성과 동시에 승인 또는 반려(사유 필수) */
@@ -80,6 +114,8 @@ export interface OrgRecordInput {
 
 export interface ResumeIssueInput {
   featured?: string[];
+  /** 발급할 때마다 3,000원 목업 결제 */
+  paymentMethod: PayMethod;
 }
 
 export interface MeUpdateInput {
@@ -98,11 +134,23 @@ export interface Api {
   auth: {
     loginYouth(email: string, password: string): Promise<Session>;
     loginOrg(email: string, password: string): Promise<Session>;
+    loginAdmin(loginId: string, password: string): Promise<Session>;
     signupYouth(input: YouthSignupInput): Promise<Session>;
     signupOrg(input: OrgSignupInput): Promise<Session>;
     /** 새로고침 시 세션 복구 (http: refresh 쿠키로 access 토큰 재발급) */
     restore(): Promise<Session | null>;
     logout(): Promise<void>;
+    /** 모든 회원 — 현재 비밀번호 확인 후 변경 */
+    changePassword(currentPassword: string, newPassword: string): Promise<void>;
+    /** 청년·기관 직원 — 비밀번호 확인 후 탈퇴 (계정 익명화) */
+    withdraw(password: string): Promise<void>;
+  };
+
+  /** 관심 활동 (청년 계정별) */
+  saved: {
+    list(): Promise<Activity[]>;
+    add(activityId: string): Promise<void>;
+    remove(activityId: string): Promise<void>;
   };
 
   activities: {
@@ -125,7 +173,7 @@ export interface Api {
   resume: {
     latest(): Promise<ResumeDoc | null>;
     /** featured: 03 수행 업무에 넣을 대표 활동 키(최대 3개, lib/resume.ts resumeActivityKey) */
-    issue(input?: ResumeIssueInput): Promise<ResumeDoc>;
+    issue(input: ResumeIssueInput): Promise<ResumeDoc>;
   };
 
   me: {
@@ -134,8 +182,10 @@ export interface Api {
 
   org: {
     me(): Promise<Organization>;
-    /** 기관 기본 소개(organization_profiles.intro) 수정 — 새 ESG 경영 보고서의 기관 소개로 쓰임 */
-    updateProfile(input: { intro: string }): Promise<Organization>;
+    /** 기관 소개(새 ESG 경영 보고서의 기관 소개로 쓰임) · 주소 · 공식 이메일 수정 */
+    updateProfile(input: OrgProfileInput): Promise<Organization>;
+    /** 기관 직원 본인 정보 수정 */
+    updateMember(input: OrgMemberInput): Promise<OrgMember>;
     dashboard(): Promise<OrgDashboard>;
     activities(): Promise<Activity[]>;
     activity(id: string): Promise<Activity>;
@@ -150,8 +200,6 @@ export interface Api {
     applicants(): Promise<OrgApplicant[]>;
     /** 신청자의 활동을 기관이 직접 기록 → 바로 승인(봉사 이력서·집계 반영) 또는 반려 */
     recordForApplicant(applicationId: string, input: OrgRecordInput): Promise<Participation>;
-    /** 데모 전용 — 운영자 심사 화면이 생기기 전까지 심사 승인을 흉내 (http: 서버 DEMO_MODE=true 일 때만) */
-    demoApproveReview?(): Promise<Organization>;
   };
 
   reports: {
@@ -159,10 +207,11 @@ export interface Api {
     list(): Promise<CsrReport[]>;
     create(year: number): Promise<CsrReport>;
     update(id: string, patch: { theme?: ReportTheme; sections?: Partial<ReportSections> }): Promise<CsrReport>;
-    /** 실결제 없음 — '결제 완료' 버튼 */
-    markPaid(id: string): Promise<CsrReport>;
+    /** 10,000원 목업 결제 (실결제 없음) */
+    markPaid(id: string, method: PayMethod): Promise<CsrReport>;
     /** 발행: 집계 스냅샷 고정 + 확인번호 발급. 발행 후 수정은 새 버전 */
     publish(id: string): Promise<CsrReport>;
+    /** 새 버전 — 무료 수정 3번까지는 결제 완료 상태, 넘으면 작성 중(다시 결제) */
     newVersion(id: string): Promise<CsrReport>;
     /** AI 초안 (인사말·기관 소개만, 섹션당 3회). 숫자는 자리 표시로 받고 서버가 채움 */
     aiDraft(id: string, section: AiSection, memo: string): Promise<{ text: string; report: CsrReport }>;
@@ -179,5 +228,41 @@ export interface Api {
 
   stats: {
     platform(): Promise<PlatformStats>;
+  };
+
+  /** 관리자 전용 */
+  admin: {
+    overview(): Promise<AdminOverview>;
+    youths(): Promise<AdminYouthRow[]>;
+    youth(userId: string): Promise<AdminYouthDetail>;
+    setUserStatus(userId: string, status: 'ACTIVE' | 'SUSPENDED'): Promise<void>;
+    updateYouth(userId: string, input: AdminYouthInput): Promise<User>;
+    updateMember(memberId: string, input: AdminMemberInput): Promise<OrgMember>;
+    /** 계정 삭제 — 회원 탈퇴와 같은 처리(익명화) */
+    deleteUser(userId: string): Promise<void>;
+    resume(confirmNo: string): Promise<ResumeDoc>;
+    orgs(): Promise<AdminOrgRow[]>;
+    org(orgId: string): Promise<AdminOrgDetail>;
+    createOrg(input: AdminOrgInput): Promise<AdminOrgDetail>;
+    updateOrg(orgId: string, input: AdminOrgInput): Promise<AdminOrgDetail>;
+    reissueKey(orgId: string): Promise<AdminOrgDetail>;
+    removeMember(memberId: string): Promise<void>;
+    orgSummary(orgId: string, year: number): Promise<ReportSnapshot>;
+    report(reportId: string): Promise<CsrReport>;
+    orgApplicants(orgId: string): Promise<OrgApplicant[]>;
+    recordForApplicant(applicationId: string, input: OrgRecordInput): Promise<Participation>;
+    activities(status?: ActivityStatus | ''): Promise<Activity[]>;
+    reviewActivity(id: string, input: { approve: boolean; flags: WeightFlags; reason?: string }): Promise<Activity>;
+    externalRecords(status?: 'PENDING' | 'APPROVED' | 'REJECTED' | ''): Promise<Participation[]>;
+    /** 1365 확인서 검증 — 승인 때 봉사 종류(work) · 활동 장소(place) · 확인 기관(org)을 관리자가 직접 적음 */
+    reviewRecord(id: string, input: { approve: boolean; reason?: string; work?: string; place?: string; org?: string }): Promise<Participation>;
+    /** 첨부한 1365 확인서 파일 (mock 은 파일이 없어 null) */
+    certificate(id: string): Promise<Blob | null>;
+    createNotice(input: NoticeInput): Promise<Notice>;
+    updateNotice(id: string, input: NoticeInput): Promise<Notice>;
+    deleteNotice(id: string): Promise<void>;
+    createFaq(input: FaqInput): Promise<Faq>;
+    updateFaq(id: string, input: FaqInput): Promise<Faq>;
+    deleteFaq(id: string): Promise<void>;
   };
 }

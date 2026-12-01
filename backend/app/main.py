@@ -3,13 +3,14 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.routers import auth, org, public, reports, youth
+from app.routers import admin, auth, org, public, reports, youth
 
 API = "/api/v1"
 
 app = FastAPI(title="GreenStep API", version="0.1.0", docs_url=f"{API}/docs", openapi_url=f"{API}/openapi.json")
 
 app.include_router(auth.router, prefix=API)
+app.include_router(admin.router, prefix=API)
 app.include_router(reports.router, prefix=API)  # /org/reports — org 라우터보다 먼저
 app.include_router(org.router, prefix=API)
 app.include_router(youth.router, prefix=API)

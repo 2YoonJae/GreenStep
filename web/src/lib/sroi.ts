@@ -24,12 +24,22 @@ export function rateOf(category: Category): number {
 export const WEIGHT_MIN = 1.0;
 export const WEIGHT_MAX = 1.5;
 
-/** 가산 항목. 현재 직무 난이도(+0.2)만 적용. 모집 부족·취약 지역은 기준 확정 전(보류) */
+/** 가산 항목 — 기관이 공고 등록 때 신청하고 관리자가 승인 때 확정 (backend/app/domain.py WEIGHT_ADD) */
 export const WEIGHT_RULES = {
-  difficulty: { label: '직무 난이도', add: 0.2, active: true },
-  shortage: { label: '모집 부족', add: 0.2, active: false },
-  vulnerable: { label: '취약 지역', add: 0.1, active: false },
+  difficulty: { label: '직무 난이도', add: 0.2, active: true, desc: '아동·노인·환자 등 도움이 필요한 대상을 1:1로 직접 지원하는 활동' },
+  shortage: { label: '모집 부족', add: 0.2, active: true, desc: '봉사자 모집이 꾸준히 정원에 못 미치는 기관·활동' },
+  vulnerable: { label: '취약 지역', add: 0.1, active: true, desc: '복지 자원이 부족한 지역(농어촌·도서 지역 등)에서 하는 활동' },
 } as const;
+
+/** 유료 서비스 가격(원) — 목업 결제 (backend/app/domain.py RESUME_PRICE · REPORT_PRICE) */
+export const PRICES = { resume: 3_000, report: 10_000 } as const;
+/** ESG 경영 보고서: 한 번 결제로 발행 후 무료 수정(새 버전) 횟수 */
+export const REPORT_FREE_REVISIONS = 3;
+export const PAY_METHODS = [
+  ['CARD', '신용·체크카드'],
+  ['TRANSFER', '계좌이체'],
+  ['EASY', '간편결제'],
+] as const;
 
 /** 가중치 = 1.0 + 적용 중인 가산 합계, 1.0 ~ 1.5 로 제한 */
 export function weightOf(flags: WeightFlags): number {

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { Activity, ActivityStatus, Category, ParticipationStatus, WeightStatus } from '../data/types';
-import { CATEGORY_META, socialValue, rateOf } from '../lib/sroi';
+import type { Activity, ActivityStatus, Category, ParticipationStatus, WeightFlags, WeightStatus } from '../data/types';
+import { CATEGORY_META, socialValue, rateOf, WEIGHT_RULES } from '../lib/sroi';
 import { daysUntil, num, period, won } from '../lib/format';
 import { Icon } from './Icon';
 
@@ -21,6 +21,8 @@ export const recordStatusLabel = (s: ParticipationStatus) => P_STATUS[s][0];
 
 const A_STATUS: Record<ActivityStatus, [string, string]> = {
   DRAFT: ['임시저장', 'st-gray'],
+  PENDING: ['승인 대기', 'st-warn'],
+  REJECTED: ['반려', 'st-danger'],
   RECRUITING: ['모집 중', 'st-blue'],
   CLOSED: ['마감', 'st-gray'],
   CANCELLED: ['취소', 'st-gray'],
@@ -31,9 +33,15 @@ export function ActivityStatusBadge({ status }: { status: ActivityStatus }) {
 }
 
 export function WeightBadge({ status, weight }: { status: WeightStatus; weight: number }) {
-  if (status === 'CONFIRMED') return <span className="st st-green">가중치 {weight.toFixed(1)} · 난이도 확정</span>;
-  if (status === 'CANDIDATE') return <span className="st st-warn">난이도 가중치 후보 · 운영자 확인 중</span>;
+  if (status === 'CONFIRMED') return <span className="st st-green">가중치 {weight.toFixed(1)} · 관리자 확정</span>;
+  if (status === 'CANDIDATE') return <span className="st st-warn">가산 신청 · 관리자 확인 중</span>;
   return <span className="st st-gray">가중치 1.0</span>;
+}
+
+/** 가산 항목 이름 목록 — 예) "직무 난이도 · 모집 부족" */
+export function weightFlagText(f: WeightFlags): string {
+  const on = (Object.keys(WEIGHT_RULES) as (keyof WeightFlags)[]).filter((k) => f[k]).map((k) => `${WEIGHT_RULES[k].label} +${WEIGHT_RULES[k].add}`);
+  return on.length ? on.join(' · ') : '없음';
 }
 
 /* ───── KPI ───── */
@@ -117,7 +125,7 @@ export function ActivityCard({ a, saved, onToggleSave }: { a: Activity; saved?: 
           예상 사회적 가치
           <small>
             1회 {a.hoursPerSession}시간 · 가중치 {a.weight.toFixed(1)}
-            {a.weightStatus === 'CANDIDATE' ? ' (후보)' : ''}
+            {a.weightStatus === 'CANDIDATE' ? ' (신청 중)' : ''}
           </small>
         </div>
         <p className="card-value">
@@ -196,7 +204,7 @@ export function Calculator({ initialHours = 10, initialCategory = 'care', initia
         </div>
       </form>
       <p className="calc-disclaimer">
-        2026년 기획안 기준의 추정값이며, 보수나 지원금이 아닙니다. 최종 반영은 활동 검증 후 이루어집니다. 모집 부족·취약 지역 가중치의 세부 기준은 검토 중입니다.
+        2026년 기획안 기준의 추정값이며, 보수나 지원금이 아닙니다. 최종 반영은 활동 검증 후 이루어집니다.
       </p>
     </div>
   );

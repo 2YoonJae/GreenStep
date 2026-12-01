@@ -64,10 +64,28 @@ def record_title(p: m.Participation) -> str:
 
 
 def record_org(p: m.Participation) -> str:
+    """기관명 — 1365 확인서 기록은 관리자가 적은 확인 기관, 없으면 청년이 입력한 수요처"""
     a = p.activity
     if a:
         return a.organization.name if a.organization else (a.external_org_name or "")
-    return (p.details.external_org_name if p.details else None) or ""
+    d = p.details
+    return ((d.verified_org or d.external_org_name) if d else None) or ""
+
+
+def record_place(p: m.Participation) -> str:
+    """활동 장소 — 공고 주소, 1365 기록은 관리자가 적은 장소"""
+    if p.activity:
+        return p.activity.address or p.activity.region_name or ""
+    return (p.details.verified_place if p.details else None) or ""
+
+
+def record_work(p: m.Participation) -> str:
+    """수행 내용 — 공고의 대상·업무, 1365 기록은 관리자가 적은 봉사 종류"""
+    a = p.activity
+    if a:
+        d = a.details
+        return f"대상: {d.target_group or '—'} · 업무: {d.tasks or '—'}" if d and (d.target_group or d.tasks) else (a.description or "")
+    return (p.details.verified_work if p.details else None) or ""
 
 
 def record_category(p: m.Participation) -> str:
@@ -118,6 +136,7 @@ def participation_out(p: m.Participation, calc: m.SocialValueCalculation | None)
         reject_reason=d.reject_reason if d else None,
         submitted_at=submitted_at(p, calc),
         reviewed_at=(d.reviewed_at if d and d.reviewed_at else p.approved_at),
+        verified_work=d.verified_work if d else None, verified_place=d.verified_place if d else None, verified_org=d.verified_org if d else None,
     )
 
 

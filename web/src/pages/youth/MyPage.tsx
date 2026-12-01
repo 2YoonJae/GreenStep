@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { SubPage } from '../../components/SubPage';
 import { RequireRole } from '../../components/Guards';
 import { Dialog } from '../../components/Dialog';
+import { AccountSecurity } from '../../components/AccountSecurity';
 import { Empty, ErrorBox, Kpis, Loading, RecordStatus } from '../../components/ui';
 import { errorMessage, useAsync } from '../../lib/useAsync';
 import { useAuth } from '../../lib/auth';
@@ -18,6 +19,7 @@ function Body() {
   const user = session!.user!;
   const apps = useAsync(() => api.applications.mine(), []);
   const recs = useAsync(() => api.participations.mine(), []);
+  const saved = useAsync(() => api.saved.list(), []);
   const [edit, setEdit] = useState(false);
   const [form, setForm] = useState({ name: user.name, school: user.school, targetField: user.targetField });
 
@@ -56,7 +58,7 @@ function Body() {
             {user.school || '학교 미입력'} · 희망 분야 {user.targetField} · {user.email}
           </p>
         </div>
-        <button className="button small" onClick={() => setEdit(true)}>프로필 수정</button>
+        <button className="button small" onClick={() => setEdit(true)}>회원정보 수정</button>
         <Link className="button primary small" to="/me/resume">봉사 이력서 발급</Link>
       </div>
 
@@ -151,9 +153,45 @@ function Body() {
         )}
       </section>
 
+      <section className="panel">
+        <div className="panel-title">
+          <h2>관심 활동</h2>
+          <Link className="text-[14px] text-hover hover:underline" to="/activities?saved=1">관심 활동 모아 보기 →</Link>
+        </div>
+        {saved.loading && !saved.data && <Loading />}
+        {saved.data && saved.data.length === 0 && <Empty title="저장한 관심 활동이 없습니다"><p>봉사활동 찾기에서 책갈피 버튼으로 저장해 보세요.</p></Empty>}
+        {saved.data && saved.data.length > 0 && (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>활동</th>
+                <th>기관</th>
+                <th>모집 마감</th>
+                <th>상태</th>
+              </tr>
+            </thead>
+            <tbody>
+              {saved.data.slice(0, 5).map((a) => {
+                const open = a.status === 'RECRUITING' && daysUntil(a.recruitEndDate) >= 0;
+                return (
+                  <tr key={a.id}>
+                    <td><Link className="font-bold hover:text-hover hover:underline" to={`/activities/${a.id}`}>{a.title}</Link></td>
+                    <td>{a.orgName}</td>
+                    <td>{dateDot(a.recruitEndDate)}</td>
+                    <td>{open ? <span className="st st-blue">모집 중</span> : <span className="st st-gray">모집 마감</span>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <AccountSecurity withdrawNote="탈퇴하면 진행 중인 활동 신청이 취소되고 관심 활동이 삭제됩니다." />
+
       <Dialog
         open={edit}
-        title="프로필 수정"
+        title="회원정보 수정"
         onClose={() => setEdit(false)}
         actions={
           <>
@@ -187,7 +225,7 @@ function Body() {
 
 export default function MyPage() {
   return (
-    <SubPage section="resume" title="마이페이지" desc="신청 내역과 활동 기록, 누적 사회적 가치를 확인하세요.">
+    <SubPage section="youthMy" title="마이페이지" desc="신청 내역과 활동 기록, 관심 활동을 확인하고 회원정보·비밀번호를 관리하세요.">
       <RequireRole role="YOUTH">
         <Body />
       </RequireRole>

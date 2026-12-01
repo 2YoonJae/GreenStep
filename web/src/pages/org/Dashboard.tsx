@@ -245,16 +245,11 @@ function Body() {
             <div><dt>공식 이메일</dt><dd>{org.contactEmail}</dd></div>
             <div><dt>담당자</dt><dd>{session!.member?.name} ({session!.member?.email})</dd></div>
           </dl>
-          <p className="text-[14px] font-bold">기관 가중치 플래그</p>
-          <ul className="mt-2 flex flex-col gap-1 text-[14px]">
-            {(Object.keys(WEIGHT_RULES) as (keyof typeof WEIGHT_RULES)[]).map((k) => (
-              <li key={k} className="flex justify-between">
-                <span>{WEIGHT_RULES[k].label} (+{WEIGHT_RULES[k].add})</span>
-                <span className="text-muted">{!WEIGHT_RULES[k].active ? '기준 확정 전' : org[k] ? '적용' : '미적용'}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-[12px] text-muted">가중치는 사회적 가치 금액을 올리므로 운영자만 설정합니다. 기관은 수정할 수 없습니다.</p>
+          <p className="text-[13px] text-muted">
+            기관 가중치는 공고마다 신청합니다. 공고 등록 때 가산 항목(직무 난이도 +{WEIGHT_RULES.difficulty.add} · 모집 부족 +{WEIGHT_RULES.shortage.add} · 취약 지역 +{WEIGHT_RULES.vulnerable.add})을
+            사유와 함께 고르면 GreenStep 관리자가 승인할 때 확정합니다.
+          </p>
+          <Link className="button small mt-3" to="/org/me">마이페이지에서 정보 수정</Link>
         </aside>
       </div>
 

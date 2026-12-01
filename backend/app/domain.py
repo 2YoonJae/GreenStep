@@ -1,11 +1,30 @@
 """도메인 규칙 (프론트 web/src/lib/difficulty.ts · sroi.ts · data/types.ts 와 같은 규칙).
-가중치·단가는 서버가 최종 결정합니다. 기관이 보낸 값으로 가중치를 올릴 수 없습니다."""
+가중치·단가는 서버가 최종 결정합니다. 기관은 가산 항목을 신청만 하고, 관리자가 공고 승인 때 확정합니다."""
 from dataclasses import dataclass
+from decimal import Decimal
 
 # 2026 표준 단가 (원/시간)
 BASE_RATE = 10_320  # 최저임금
 CARE_RATE = 11_120  # 돌봄·보육
 CATEGORY_RATE = {"education": BASE_RATE, "care": CARE_RATE, "environment": BASE_RATE, "health": BASE_RATE}
+
+# 기관 가중치 가산 항목 (web/src/lib/sroi.ts WEIGHT_RULES). 기관이 공고 등록 때 신청 → 관리자가 승인 때 확정
+WEIGHT_ADD = {"difficulty": Decimal("0.2"), "shortage": Decimal("0.2"), "vulnerable": Decimal("0.1")}
+WEIGHT_MAX = Decimal("1.5")
+
+# 유료 서비스 가격 (원, web/src/lib/sroi.ts PRICES) — 목업 결제
+RESUME_PRICE = 3_000
+REPORT_PRICE = 10_000
+REPORT_FREE_REVISIONS = 3  # 한 번 결제로 발행 후 무료 수정(새 버전) 횟수
+
+
+def weight_of(difficulty: bool, shortage: bool, vulnerable: bool) -> Decimal:
+    """1.0 + 가산 합계, 최대 1.5"""
+    w = Decimal("1.0")
+    for on, key in ((difficulty, "difficulty"), (shortage, "shortage"), (vulnerable, "vulnerable")):
+        if on:
+            w += WEIGHT_ADD[key]
+    return min(w, WEIGHT_MAX)
 
 # 시·도 → 행정구역 코드 (activities.region_code)
 REGION_CODE = {

@@ -8,7 +8,7 @@ export type ISODateTime = string; // 2026-08-15T09:00:00.000Z
 
 /* ───────── 회원 · 기관 (users / organizations / org_members) ───────── */
 
-export type Role = 'YOUTH' | 'ORG';
+export type Role = 'YOUTH' | 'ORG' | 'ADMIN';
 
 /** 청년 프로필의 희망 분야 (user_profiles.target_field · 봉사 이력서에 표시) */
 export const TARGET_FIELDS = ['유치원·어린이집', '요양원', '병원', '복지관', '지역아동센터', 'ESG·CSR 기업'] as const;
@@ -62,12 +62,12 @@ export interface Organization {
   vulnerable: boolean;
 }
 
-/** organization_keys — GreenStep 이 발급한 기관 코드 키. 미사용 키만 기관 가입에 쓸 수 있음 */
+/** organization_keys — 관리자가 기관을 등록하며 발급한 기관 코드 키. 키 1개 = 기관 1곳, 그 기관 직원 여러 명이 이 키로 가입 */
 export interface OrgKey {
   keyCode: string; // key_code
-  organizationId: ID | null; // 사용한 기관
+  organizationId: ID | null; // 키의 기관
   issuedAt: ISODateTime;
-  usedAt: ISODateTime | null;
+  usedAt: ISODateTime | null; // 처음 가입에 쓰인 시각
 }
 
 /** org_members.role — 기관 관리자 / 담당자 */
@@ -86,6 +86,18 @@ export interface OrgMember {
   /* users (담당자 계정) */
   email: string;
   name: string;
+  /* 직원 개인정보 (org_members, 0009) */
+  phone: string;
+  department: string;
+  position: string;
+  accountStatus?: AccountStatus;
+}
+
+/** 관리자 계정 (admin_accounts) — 로그인 아이디는 이메일이 아닌 아이디(예: admin) */
+export interface AdminAccount {
+  id: ID;
+  loginId: string;
+  name: string;
 }
 
 /** 로그인 결과. http 모드에서 accessToken 은 메모리에만, refresh 는 httpOnly 쿠키 */
@@ -95,6 +107,7 @@ export interface Session {
   user?: User;
   member?: OrgMember;
   org?: Organization;
+  admin?: AdminAccount;
 }
 
 /* ───────── 활동 (activities) ───────── */
@@ -116,15 +129,15 @@ export type Category = 'education' | 'care' | 'environment' | 'health';
 
 /** activities.source_type — 1365 = 1365 공공데이터 API 수집분(서버 워커가 적재) */
 export type ActivitySource = 'GREENSTEP' | '1365';
-/** activities.status — 임시저장 / 모집 중 / 마감 / 취소 */
-export type ActivityStatus = 'DRAFT' | 'RECRUITING' | 'CLOSED' | 'CANCELLED';
-/** 직무 난이도 가중치 상태. CANDIDATE = 자동 분류 후보(운영자 확인 전, 1.0 적용) */
+/** activities.status — 임시저장 / 관리자 승인 대기 / 반려 / 모집 중 / 마감 / 취소 */
+export type ActivityStatus = 'DRAFT' | 'PENDING' | 'REJECTED' | 'RECRUITING' | 'CLOSED' | 'CANCELLED';
+/** 가중치 상태. CANDIDATE = 기관이 가산 항목을 신청함(관리자 승인 전, 1.0 적용) / CONFIRMED = 관리자 확정 */
 export type WeightStatus = 'NONE' | 'CANDIDATE' | 'CONFIRMED';
 
 export interface WeightFlags {
-  difficulty: boolean; // +0.2
-  shortage: boolean; // +0.2 (기준 확정 전 · 보류)
-  vulnerable: boolean; // +0.1 (기준 확정 전 · 보류)
+  difficulty: boolean; // 직무 난이도 +0.2
+  shortage: boolean; // 모집 부족 +0.2
+  vulnerable: boolean; // 취약 지역 +0.1
 }
 
 export interface Activity {
@@ -165,15 +178,21 @@ export interface Activity {
   weightStatus: WeightStatus;
   weightFlags: WeightFlags;
   views: number;
+  /* 공고 심사 (0009) */
+  weightNote: string; // 기관이 쓴 가산 항목 신청 사유
+  reviewReason: string | null; // 관리자 반려 사유
+  reviewedAt: ISODateTime | null;
 }
 
-/** 공고 등록 입력 — activity_details 테이블에 들어갈 값 (가중치·조회수는 서버가 정함) */
+/** 공고 등록 입력 — activity_details 테이블에 들어갈 값. 가산 항목은 '신청'(관리자가 공고 승인 때 확정) */
 export interface ActivityDetailsInput {
   summary: string;
   hoursPerSession: number;
   targetGroup: string;
   tasks: string;
   individualSupport: boolean;
+  weightFlags: WeightFlags;
+  weightNote: string; // 가산 항목 신청 사유
 }
 
 /**
@@ -192,6 +211,7 @@ export interface ActivityInput {
   activityStartDate: ISODate;
   activityEndDate: ISODate;
   capacity: number;
+  /** RECRUITING = 게시 요청 (승인 전 공고는 관리자 승인 대기 PENDING 이 됨) */
   status: Extract<ActivityStatus, 'DRAFT' | 'RECRUITING'>;
   details: ActivityDetailsInput;
 }
@@ -204,6 +224,8 @@ export interface ActivityQuery {
   category?: Category | '';
   /** 공고 출처 (빈 값 = 전체) */
   source?: ActivitySource | '';
+  /** 모집 상태: open 모집 중 / closed 마감 / 빈 값 = 전체 (모집 중이 앞) */
+  status?: 'open' | 'closed' | '';
   sort?: ActivitySort;
   /** 가산 조건: 가중치가 적용(또는 후보)된 활동만 */
   bonus?: boolean;
@@ -277,6 +299,10 @@ export interface Participation {
   rejectReason: string | null;
   submittedAt: ISODateTime;
   reviewedAt: ISODateTime | null;
+  /** 1365 확인서 기록 — 관리자가 승인하며 적은 봉사 종류 · 활동 장소 · 확인 기관 (이력서에 표시) */
+  verifiedWork?: string | null;
+  verifiedPlace?: string | null;
+  verifiedOrg?: string | null;
 }
 
 export interface ParticipationInput {
@@ -322,6 +348,8 @@ export interface ResumeActivity {
   firstDate: ISODate;
   lastDate: ISODate;
   lastApprovedAt: ISODate | null;
+  /** 확인 주체 — ORG 기관 담당자 승인 / GREENSTEP 1365 확인서를 GreenStep 관리자가 확인·승인 */
+  verifiedBy?: 'ORG' | 'GREENSTEP';
 }
 
 /** 이력서 「04. 기관 승인 봉사활동 기록」 카드 한 장 = 기관 승인 기록 한 건 */
@@ -339,6 +367,10 @@ export interface ResumeRecord {
   weight: number;
   value: number;
   approvedAt: ISODate | null;
+  /** 활동 장소 · 수행 내용 (1365 기록은 관리자가 적은 값) — 이 항목이 생기기 전 발급본에는 없음 */
+  place?: string;
+  work?: string;
+  verifiedBy?: 'ORG' | 'GREENSTEP';
 }
 
 /** 봉사 이력서 발급본 (서버 resume_documents.snapshot). 발급 시점 내용으로 고정 */
@@ -369,6 +401,8 @@ export interface ResumeDoc {
 /** 보고서 디자인 — A안 Ocean Corporate / B안 Editorial Mono / C안 Swiss Grid (원본 PDF 시안) */
 export type ReportTheme = 'A' | 'B' | 'C';
 export type ReportStatus = 'DRAFT' | 'PAID' | 'PUBLISHED';
+/** 목업 결제 수단 — 신용·체크카드 / 계좌이체 / 간편결제 */
+export type PayMethod = 'CARD' | 'TRANSFER' | 'EASY';
 
 export interface MonthlyStat {
   month: number; // 1~12
@@ -427,6 +461,8 @@ export interface CsrReport {
   version: number;
   theme: ReportTheme;
   status: ReportStatus;
+  /** 한 번 결제로 발행 후 무료 수정한 회차 (0~3). 3이면 다음 수정(새 버전)은 다시 결제 */
+  revision: number;
   sections: ReportSections;
   aiUsage: Record<AiSection, number>; // 섹션당 3회
   snapshot: ReportSnapshot | null; // 발행 시 고정
@@ -479,6 +515,7 @@ export interface Faq {
   category: '청년' | '기관' | '사회적 가치' | '기타';
   q: string;
   a: string;
+  sortOrder?: number; // 오름차순
 }
 
 export interface Page<T> {
@@ -486,6 +523,83 @@ export interface Page<T> {
   total: number;
   page: number;
   pageSize: number;
+}
+
+/* ───────── 관리자 ───────── */
+
+export interface AdminOverview {
+  youthCount: number;
+  orgCount: number;
+  memberCount: number;
+  pendingActivities: number;
+  pendingExternal: number;
+  totalHours: number;
+  totalValue: number;
+  paymentCount: number;
+  paymentTotal: number;
+}
+
+export interface AdminYouthRow {
+  user: User;
+  approvedHours: number;
+  approvedValue: number;
+  recordCount: number;
+  pendingExternal: number;
+  resumeCount: number;
+}
+
+export interface AdminResumeRow {
+  confirmNo: string;
+  issuedAt: ISODateTime;
+  totalHours: number;
+  totalValue: number;
+}
+
+export interface AdminPayment {
+  id: ID;
+  kind: 'RESUME' | 'REPORT';
+  amountKrw: number;
+  method: PayMethod;
+  paidAt: ISODateTime;
+}
+
+export interface AdminYouthDetail {
+  user: User;
+  applications: ApplicationView[];
+  participations: Participation[];
+  resumes: AdminResumeRow[];
+  savedCount: number;
+  payments: AdminPayment[];
+}
+
+export interface AdminOrgRow {
+  org: Organization;
+  keyCode: string | null;
+  memberCount: number;
+  activityCount: number;
+  pendingActivities: number;
+  reportCount: number;
+}
+
+export interface AdminOrgDetail {
+  org: Organization;
+  keyCode: string | null;
+  keyIssuedAt: ISODateTime | null;
+  keyUsedAt: ISODateTime | null;
+  members: OrgMember[];
+  activities: Activity[];
+  reports: CsrReport[];
+}
+
+/** 관리자가 등록·수정하는 기관 정보 */
+export interface AdminOrgInput {
+  name: string;
+  organizationType: OrgType;
+  businessNo: string;
+  address: string;
+  contactEmail: string;
+  intro: string;
+  verificationStatus: 'APPROVED' | 'REJECTED'; // REJECTED = 이용 중지
 }
 
 /** API 오류. http 모드에서는 FastAPI 의 {detail} 응답을 이 형태로 변환 */

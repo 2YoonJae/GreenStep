@@ -6,14 +6,16 @@
 - 기록 제출: 신청한 활동만, 활동 기간 안 · 오늘 이전 날짜, 0.5~12시간(0.5시간 단위 내림), 같은 날짜 중복 불가
   → 상태 PENDING(승인 대기). 단가 × 공고 가중치를 이 시점 스냅샷으로 social_value_calculations 에 고정
 - 승인·반려는 기관 API (routers/org.py)
-- 1365 활동확인서 기록: 확인서(PDF·JPG·PNG, 5MB) 첨부 → PENDING(화면: 검증 대기). 웹 화면은 이 방식만 제출
-  검증 주체가 보류라 승인 경로가 아직 없음 → 이력서·집계 미반영
+- 1365 활동확인서 기록: 확인서 사진(JPG·PNG, 5MB) 첨부 → PENDING(화면: 검증 대기). 웹 화면은 이 방식만 제출
+  GreenStep 관리자가 확인서를 보고 승인/반려 (routers/admin.py) → 승인되면 이력서에 반영 (기관 집계에는 없음)
+- 관심 활동: saved_activities (청년 계정별)
 
 
 봉사 이력서 규칙
 - 기관 승인(APPROVED) 기록만 반영. 단가·가중치는 social_value_calculations 의 제출 시점 스냅샷
 - 발급하면 그 시점의 내용을 resume_documents.snapshot 에 고정하고 확인번호(GSR-연도-순번-코드)를 부여
 - 다시 발급하면 새 확인번호의 새 발급본이 생김 (이전 발급본도 /verify 로 계속 조회 가능)
+- 발급할 때마다 3,000원 목업 결제 (payments, 실결제 없음)
 """
 import secrets
 import uuid
@@ -31,7 +33,7 @@ from app import schemas as s
 from app.config import settings
 from app.db import get_db
 from app.deps import activity_out, parse_uuid, require_youth
-from app.domain import CATEGORY_RATE
+from app.domain import CATEGORY_RATE, RESUME_PRICE
 from app.records import (
     KST,
     current_rule as _current_rule,
@@ -44,7 +46,9 @@ from app.records import (
     participations_out,
     record_category,
     record_org,
+    record_place,
     record_title,
+    record_work,
     snapshot as _snapshot,
     today_kst,
 )
@@ -83,7 +87,7 @@ def apply(activity_id: str, user: m.User = Depends(require_youth), db: Session =
     a = db.scalars(
         select(m.Activity).where(m.Activity.activity_id == parse_uuid(activity_id)).with_for_update(of=m.Activity)
     ).unique().first()
-    if a is None or a.status == "DRAFT":
+    if a is None or a.status in ("DRAFT", "PENDING", "REJECTED"):
         raise HTTPException(404, "활동을 찾을 수 없습니다.")
     if a.source_type != "GREENSTEP":
         raise HTTPException(400, "1365 공고는 1365 자원봉사포털에서 신청해 주세요.")
@@ -168,7 +172,8 @@ def submit_participation(body: s.ParticipationIn, user: m.User = Depends(require
 
 MAX_CERT_BYTES = 5 * 1024 * 1024
 # 확장자 → 파일 앞부분 시그니처 (확장자만 바꾼 파일은 거부)
-CERT_TYPES = {".pdf": (b"%PDF-",), ".png": (b"\x89PNG\r\n\x1a\n",), ".jpg": (b"\xff\xd8\xff",), ".jpeg": (b"\xff\xd8\xff",)}
+# 사진 형식만 (2026-12-01 사용자 지시 — PDF 제외)
+CERT_TYPES = {".png": (b"\x89PNG\r\n\x1a\n",), ".jpg": (b"\xff\xd8\xff",), ".jpeg": (b"\xff\xd8\xff",)}
 
 
 def _clean_filename(name: str) -> str:
@@ -209,12 +214,12 @@ async def submit_external(
     original = _clean_filename(certificate.filename)
     ext = ("." + original.rsplit(".", 1)[-1].lower()) if "." in original else ""
     if ext not in CERT_TYPES:
-        raise HTTPException(400, "활동확인서는 PDF·JPG·PNG 파일만 첨부할 수 있습니다.")
+        raise HTTPException(400, "활동확인서는 사진 파일(JPG·PNG)만 첨부할 수 있습니다.")
     data = await certificate.read(MAX_CERT_BYTES + 1)
     if len(data) > MAX_CERT_BYTES:
         raise HTTPException(400, "첨부 파일은 5MB 이하만 가능합니다.")
     if not any(data.startswith(sig) for sig in CERT_TYPES[ext]):
-        raise HTTPException(400, "파일 내용이 PDF·JPG·PNG 형식이 아닙니다. 확인서 파일을 다시 확인해 주세요.")
+        raise HTTPException(400, "파일 내용이 JPG·PNG 사진 형식이 아닙니다. 확인서 사진을 다시 확인해 주세요.")
 
     # 같은 날 같은 활동명으로 반려되지 않은 확인서 기록이 있으면 중복
     day_start = at_kst(day, time(0, 0))
@@ -304,6 +309,7 @@ def _build_resume(
         total_minutes += minutes
         rate, weight, _ = _snapshot(recs[0], calcs.get(recs[0].participation_id))
         approved_dates = [_kst(p.approved_at).date() for p in recs if p.approved_at]
+        external = recs[0].record_source != "GREENSTEP"
         cards.append(
             s.ResumeActivityOut(
                 activity_id=str(a.activity_id) if a else None,
@@ -311,11 +317,11 @@ def _build_resume(
                 category=record_category(recs[0]),
                 org_name=record_org(recs[0]),
                 org_type=org.organization_type if org else None,
-                address=(a.address or a.region_name or "") if a else "",
+                address=record_place(recs[0]),
                 description=a.description if a else "",
                 summary=d.summary if d else "",
                 target_group=d.target_group if d else "",
-                tasks=d.tasks if d else "",
+                tasks=d.tasks if d else record_work(recs[0]),
                 hours_per_session=float(d.hours_per_session) if d else 0,
                 difficulty_reason=d.difficulty_reason if d else None,
                 sessions=len(recs),
@@ -326,6 +332,7 @@ def _build_resume(
                 first_date=_kst(recs[0].started_at).date(),
                 last_date=_kst(recs[-1].started_at).date(),
                 last_approved_at=max(approved_dates) if approved_dates else None,
+                verified_by="GREENSTEP" if external else "ORG",
             )
         )
     cards.sort(key=lambda c: c.first_date)
@@ -346,6 +353,8 @@ def _build_resume(
                 category=record_category(p),
                 hours=_minutes(p) / 60, weight=weight, value=value,
                 approved_at=_kst(p.approved_at).date() if p.approved_at else None,
+                place=record_place(p), work=record_work(p),
+                verified_by="GREENSTEP" if p.record_source != "GREENSTEP" else "ORG",
             )
         )
 
@@ -399,26 +408,63 @@ def latest_resume(user: m.User = Depends(require_youth), db: Session = Depends(g
 
 
 @router.post("/me/resume", response_model=s.ResumeDocOut)
-def issue_resume(
-    body: s.ResumeIssueIn | None = None, user: m.User = Depends(require_youth), db: Session = Depends(get_db)
-):
+def issue_resume(body: s.ResumeIssueIn, user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
     issued_at = datetime.now(KST)
-    featured = body.featured if body else []
     for _ in range(5):  # 확인번호가 겹치면(드묾) 새 코드로 다시 시도
         confirm_no = _new_confirm_no(db, issued_at.year)
-        doc, minutes = _build_resume(db, user, confirm_no, issued_at, featured)
-        db.add(
-            m.ResumeDocument(
-                user_id=user.user_id, confirm_no=confirm_no, total_minutes=minutes, total_value_krw=round(doc.total_value, 2),
-                snapshot=doc.model_dump(by_alias=True, mode="json"), issued_at=issued_at,
-            )
+        doc, minutes = _build_resume(db, user, confirm_no, issued_at, body.featured)
+        r = m.ResumeDocument(
+            user_id=user.user_id, confirm_no=confirm_no, total_minutes=minutes, total_value_krw=round(doc.total_value, 2),
+            snapshot=doc.model_dump(by_alias=True, mode="json"), issued_at=issued_at,
         )
+        db.add(r)
         try:
+            db.flush()
+            # 발급 1건 = 결제 1건 (목업 결제 3,000원)
+            db.add(m.Payment(user_id=user.user_id, kind="RESUME", target_id=r.resume_id, amount_krw=RESUME_PRICE,
+                             method=body.payment_method, paid_at=issued_at))
             db.commit()
             return doc
         except IntegrityError:
             db.rollback()
     raise HTTPException(500, "확인번호를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.")
+
+
+# ───────── 관심 활동 ─────────
+
+
+@router.get("/me/saved", response_model=list[s.ActivityOut])
+def saved_list(user: m.User = Depends(require_youth), db: Session = Depends(get_db)):
+    """저장한 순서(최근 먼저). 승인 전·임시저장 공고는 빼고 보여 줌"""
+    rows = db.scalars(
+        select(m.Activity)
+        .join(m.SavedActivity, m.SavedActivity.activity_id == m.Activity.activity_id)
+        .where(m.SavedActivity.user_id == user.user_id, m.Activity.status.in_(("RECRUITING", "CLOSED", "CANCELLED")))
+        .order_by(m.SavedActivity.created_at.desc())
+    ).unique()
+    return [activity_out(a) for a in rows]
+
+
+@router.put("/me/saved/{activity_id}", status_code=204)
+def saved_add(activity_id: str, user: m.User = Depends(require_youth), db: Session = Depends(get_db)) -> None:
+    aid = parse_uuid(activity_id)
+    a = db.get(m.Activity, aid)
+    if a is None or a.status not in ("RECRUITING", "CLOSED", "CANCELLED"):
+        raise HTTPException(404, "활동을 찾을 수 없습니다.")
+    if db.get(m.SavedActivity, (user.user_id, aid)) is None:
+        db.add(m.SavedActivity(user_id=user.user_id, activity_id=aid))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+
+
+@router.delete("/me/saved/{activity_id}", status_code=204)
+def saved_remove(activity_id: str, user: m.User = Depends(require_youth), db: Session = Depends(get_db)) -> None:
+    row = db.get(m.SavedActivity, (user.user_id, parse_uuid(activity_id)))
+    if row is not None:
+        db.delete(row)
+        db.commit()
 
 
 # ───────── 확인번호 진위 조회 (누구나) ─────────

@@ -7,7 +7,7 @@ import { Icon } from '../components/Icon';
 import { ActivityCard, Empty, ErrorBox, Loading } from '../components/ui';
 import { useAsync } from '../lib/useAsync';
 import { useSaved } from '../lib/saved';
-import { useToast } from '../lib/toast';
+import { useAuth } from '../lib/auth';
 import { CATEGORY_META, CATEGORIES } from '../lib/sroi';
 import { REGIONS } from '../data/types';
 
@@ -22,8 +22,8 @@ const PAGE_SIZE = 9;
 
 export default function Activities() {
   const [params, setParams] = useSearchParams();
-  const notify = useToast();
   const saved = useSaved();
+  const { session } = useAuth();
 
   const q = params.get('q') ?? '';
   const region = (params.get('region') ?? '') as Region | '';
@@ -32,6 +32,8 @@ export default function Activities() {
   const sort = (params.get('sort') ?? 'recommended') as ActivitySort;
   const bonus = params.get('bonus') === '1';
   const closing = params.get('closing') ? Number(params.get('closing')) : undefined;
+  const status = (params.get('status') ?? '') as 'open' | 'closed' | '';
+  const savedOnly = params.get('saved') === '1';
   const page = Number(params.get('page') ?? 1);
 
   const [keyword, setKeyword] = useState(q);
@@ -40,8 +42,14 @@ export default function Activities() {
   }, [q]);
 
   const list = useAsync(
-    () => api.activities.list({ q, region, category, source, sort, bonus, closingWithinDays: closing, page, pageSize: PAGE_SIZE }),
-    [q, region, category, source, sort, bonus, closing, page],
+    async () => {
+      if (!savedOnly) return api.activities.list({ q, region, category, source, status, sort, bonus, closingWithinDays: closing, page, pageSize: PAGE_SIZE });
+      // 관심 활동: 청년 계정에 저장한 공고 (저장한 순서)
+      if (session?.role !== 'YOUTH') return { items: [], total: 0, page: 1, pageSize: PAGE_SIZE };
+      const rows = await api.saved.list();
+      return { items: rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: rows.length, page, pageSize: PAGE_SIZE };
+    },
+    [q, region, category, source, status, sort, bonus, closing, page, savedOnly, session?.role],
   );
 
   const set = (patch: Record<string, string | null>) => {
@@ -57,10 +65,21 @@ export default function Activities() {
   };
 
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / PAGE_SIZE)) : 1;
-  const title = closing ? '마감 임박 활동' : sort === 'popular' ? '인기 활동' : category ? `${CATEGORY_META[category].label} 활동` : '봉사활동 찾기';
+  const title = savedOnly
+    ? '관심 활동'
+    : closing
+      ? '마감 임박 활동'
+      : status === 'closed'
+        ? '마감된 활동'
+        : sort === 'popular'
+          ? '인기 활동'
+          : category
+            ? `${CATEGORY_META[category].label} 활동`
+            : '봉사활동 찾기';
 
   return (
     <SubPage section="activities" title={title} desc="키워드·분야·지역으로 활동을 찾고, 예상 사회적 가치를 확인하세요.">
+      {!savedOnly && (
       <form className="panel mb-6" onSubmit={submit}>
         <div className="grid gap-4" style={{ gridTemplateColumns: '160px 180px 1fr 180px 120px', alignItems: 'end' }}>
           <div className="field">
@@ -111,14 +130,16 @@ export default function Activities() {
             <input type="checkbox" checked={closing !== undefined} onChange={(e) => set({ closing: e.target.checked ? '7' : null })} />
             7일 안에 마감
           </label>
-          {(q || region || category || source || bonus || closing !== undefined || sort !== 'recommended') && (
+          {(q || region || category || source || status || bonus || closing !== undefined || sort !== 'recommended') && (
             <button type="button" className="text-button text-sm text-hover" onClick={() => setParams(new URLSearchParams())}>
               조건 초기화
             </button>
           )}
         </div>
       </form>
+      )}
 
+      {!savedOnly && (
       <div className="filter-row">
         <div className="filters" role="group" aria-label="공고 출처">
           {(
@@ -133,18 +154,53 @@ export default function Activities() {
             </button>
           ))}
         </div>
-        <p className="text-[15px] text-muted">
-          {list.data && (
-            <>
-              <strong className="text-ink">{list.data.total}개</strong>의 모집 중 활동
-            </>
-          )}
-        </p>
+        <div className="filters" role="group" aria-label="모집 상태">
+          {(
+            [
+              ['', '전체'],
+              ['open', '모집 중'],
+              ['closed', '마감'],
+            ] as ['' | 'open' | 'closed', string][]
+          ).map(([v, l]) => (
+            <button key={l} type="button" className="filter" aria-pressed={status === v} onClick={() => set({ status: v || null })}>
+              {l}
+            </button>
+          ))}
+          <button type="button" className="filter" aria-pressed={false} onClick={() => setParams(new URLSearchParams({ saved: '1' }))}>
+            <Icon name="bookmark" small />
+            관심 활동
+          </button>
+        </div>
       </div>
+      )}
+      <p className="mb-4 text-[15px] text-muted">
+        {list.data && (
+          <>
+            <strong className="text-ink">{list.data.total}개</strong>의 {savedOnly ? '관심 활동' : status === 'open' ? '모집 중 활동' : status === 'closed' ? '마감된 활동' : '활동 (모집 중 활동이 먼저 보입니다)'}
+          </>
+        )}
+        {savedOnly && (
+          <button type="button" className="text-button ml-3 text-hover" onClick={() => setParams(new URLSearchParams())}>
+            전체 활동 보기
+          </button>
+        )}
+      </p>
 
       {list.loading && <Loading />}
       {list.error && <ErrorBox message={list.error} onRetry={list.reload} />}
-      {list.data && list.data.items.length === 0 && (
+      {savedOnly && session?.role !== 'YOUTH' && (
+        <Empty title="관심 활동은 청년 회원 전용입니다">
+          <p>청년 회원으로 로그인하면 저장한 활동을 모아 볼 수 있습니다.</p>
+          <a className="button primary" href={`/login?next=${encodeURIComponent('/activities?saved=1')}`}>로그인</a>
+        </Empty>
+      )}
+      {savedOnly && session?.role === 'YOUTH' && list.data && list.data.items.length === 0 && (
+        <Empty title="저장한 관심 활동이 없습니다">
+          <p>활동 카드의 책갈피 버튼을 누르면 관심 활동에 저장됩니다.</p>
+          <button className="button" onClick={() => setParams(new URLSearchParams())}>봉사활동 찾기</button>
+        </Empty>
+      )}
+      {!savedOnly && list.data && list.data.items.length === 0 && (
         <Empty title="조건에 맞는 활동이 없습니다">
           <p>다른 검색어를 입력하거나 지역·분야 조건을 변경해 주세요.</p>
           <button className="button" onClick={() => setParams(new URLSearchParams())}>
@@ -159,7 +215,10 @@ export default function Activities() {
               key={a.id}
               a={a}
               saved={saved.has(a.id)}
-              onToggleSave={() => notify(saved.toggle(a.id) ? '관심 활동에 저장했습니다.' : '관심 활동에서 삭제했습니다.')}
+              onToggleSave={async () => {
+                await saved.toggle(a.id);
+                if (savedOnly) list.reload();
+              }}
             />
           ))}
         </div>
@@ -175,7 +234,7 @@ export default function Activities() {
       )}
       <p className="activity-note">
         <Icon name="info" small />
-        예상 가치는 활동 1회 기준 추정값입니다. 실제 반영은 기록 제출 시점 단가·가중치로 고정되고, 기관 승인 후 이루어집니다.
+        예상 가치는 활동 1회 기준 추정값입니다. 실제 반영은 기록 시점 단가·가중치로 고정되고, 기관 승인 후 이루어집니다. 마감된 활동도 내용을 볼 수 있지만 신청은 할 수 없습니다.
       </p>
       <p className="activity-note">
         <Icon name="info" small />

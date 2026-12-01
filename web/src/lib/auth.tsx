@@ -1,18 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { OrgSignupInput, YouthSignupInput } from '../api/types';
-import type { Organization, Session, User } from '../data/types';
+import type { Organization, OrgMember, Session, User } from '../data/types';
 
 interface AuthState {
   session: Session | null;
   ready: boolean;
   loginYouth(email: string, password: string): Promise<Session>;
   loginOrg(email: string, password: string): Promise<Session>;
+  loginAdmin(loginId: string, password: string): Promise<Session>;
   signupYouth(input: YouthSignupInput): Promise<Session>;
   signupOrg(input: OrgSignupInput): Promise<Session>;
   logout(): Promise<void>;
+  /** 회원 탈퇴 (비밀번호 확인) — 성공하면 로그아웃 상태 */
+  withdraw(password: string): Promise<void>;
   setOrg(org: Organization): void;
   setUser(user: User): void;
+  setMember(member: OrgMember): void;
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -44,14 +48,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ready,
       loginYouth: wrap(api.auth.loginYouth),
       loginOrg: wrap(api.auth.loginOrg),
+      loginAdmin: wrap(api.auth.loginAdmin),
       signupYouth: wrap(api.auth.signupYouth),
       signupOrg: wrap(api.auth.signupOrg),
       logout: async () => {
         await api.auth.logout();
         setSession(null);
       },
+      withdraw: async (password) => {
+        await api.auth.withdraw(password);
+        setSession(null);
+      },
       setOrg: (org) => setSession((s) => (s ? { ...s, org } : s)),
       setUser: (user) => setSession((s) => (s ? { ...s, user } : s)),
+      setMember: (member) => setSession((s) => (s ? { ...s, member } : s)),
     }),
     [session, ready, wrap],
   );

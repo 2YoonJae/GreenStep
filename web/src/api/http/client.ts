@@ -69,6 +69,23 @@ export async function request<T>(method: string, path: string, opts: { query?: Q
   return (await res.json()) as T;
 }
 
+/** 파일 받기 (Authorization 포함) — 관리자 확인서 보기 */
+export async function blob(path: string, retry = true): Promise<Blob> {
+  const res = await fetch(BASE + path, { headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {}, credentials: 'include' });
+  if (res.status === 401 && retry && (await tryRefresh())) return blob(path, false);
+  if (!res.ok) {
+    let message = `파일을 불러오지 못했습니다. (${res.status})`;
+    try {
+      const data = await res.json();
+      if (typeof data.detail === 'string') message = data.detail;
+    } catch {
+      /* 본문 없음 */
+    }
+    throw new ApiError(res.status, message);
+  }
+  return res.blob();
+}
+
 export const http = {
   get: <T>(path: string, query?: Query) => request<T>('GET', path, { query }),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, { body }),

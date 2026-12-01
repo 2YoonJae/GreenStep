@@ -27,18 +27,19 @@ function ThemeSwitch() {
   );
 }
 
-/* ───────── 포털 (Green청년 / Green기관) ─────────
+/* ───────── 포털 (Green청년 / Green기관 / 관리자) ─────────
  * 경로로 정해지고, 고객지원처럼 공통 화면에서는 직전 포털을 유지합니다.
- * 단, 기관 회원으로 로그인하지 않았으면 공통 화면은 항상 Green청년으로 봅니다. */
+ * 단, 그 포털의 회원(기관·관리자)으로 로그인하지 않았으면 공통 화면은 항상 Green청년으로 봅니다. */
 
 const PORTAL_KEY = 'greenstep-portal';
 
-function usePortal(isOrgSession: boolean): Portal {
+function usePortal(role: Portal | null): Portal {
   const { pathname, search } = useLocation();
   const fromPath = portalOfPath(pathname, search);
   const [last, setLast] = useState<Portal>(() => {
     try {
-      return sessionStorage.getItem(PORTAL_KEY) === 'ORG' ? 'ORG' : 'YOUTH';
+      const v = sessionStorage.getItem(PORTAL_KEY);
+      return v === 'ORG' || v === 'ADMIN' ? v : 'YOUTH';
     } catch {
       return 'YOUTH';
     }
@@ -52,7 +53,7 @@ function usePortal(isOrgSession: boolean): Portal {
       /* 무시 */
     }
   }, [fromPath]);
-  return fromPath ?? (isOrgSession ? last : 'YOUTH');
+  return fromPath ?? (role && role !== 'YOUTH' && last === role ? last : 'YOUTH');
 }
 
 /** 로고 — 라벨 이미지 + 이름. 누르면 홈으로 (이미 홈이면 맨 위로) */
@@ -97,6 +98,11 @@ function UtilityBar({ portal }: { portal: Portal }) {
           >
             {PORTAL_LABEL.ORG}
           </Link>
+          {(session?.role === 'ADMIN' || portal === 'ADMIN') && (
+            <Link className="portal-tab" to={session?.role === 'ADMIN' ? '/admin' : '/admin/login'} aria-current={portal === 'ADMIN' ? 'page' : undefined}>
+              {PORTAL_LABEL.ADMIN}
+            </Link>
+          )}
         </nav>
         <div className="utility-actions">
           <ThemeSwitch />
@@ -122,9 +128,20 @@ function UtilityBar({ portal }: { portal: Portal }) {
               <span className="utility-user">
                 <span className="role-chip org">기관</span>
                 {session.member?.name}님
-                {session.org?.verificationStatus === 'PENDING' && <span className="st st-warn">심사 대기</span>}
+                {session.org?.verificationStatus === 'REJECTED' && <span className="st st-danger">이용 중지</span>}
                 <span className="sep" aria-hidden="true">·</span>
-                <Link className="text-button" to="/org" title="기관 대시보드로 이동합니다">마이페이지</Link>
+                <Link className="text-button" to="/org/me">마이페이지</Link>
+              </span>
+              <button className="text-button" onClick={doLogout}>로그아웃</button>
+            </>
+          )}
+          {session?.role === 'ADMIN' && (
+            <>
+              <span className="utility-user">
+                <span className="role-chip org">관리자</span>
+                {session.admin?.name}
+                <span className="sep" aria-hidden="true">·</span>
+                <Link className="text-button" to="/admin">관리자 홈</Link>
               </span>
               <button className="text-button" onClick={doLogout}>로그아웃</button>
             </>
@@ -139,7 +156,7 @@ function UtilityBar({ portal }: { portal: Portal }) {
  * 상단 메뉴에 마우스를 올리면 전체 하위 메뉴가 한 번에 내려오고,
  * 각 하위 메뉴 열은 해당 상단 메뉴 바로 아래에 정렬됩니다. 헤더 밖으로 나가면 닫힙니다. */
 
-function Header({ portal, isOrgSession }: { portal: Portal; isOrgSession: boolean }) {
+function Header({ portal, role }: { portal: Portal; role: Portal | null }) {
   const [open, setOpen] = useState(false);
   const [hot, setHot] = useState<MenuSection['key'] | null>(null);
   const [mobile, setMobile] = useState(false);
@@ -175,19 +192,24 @@ function Header({ portal, isOrgSession }: { portal: Portal; isOrgSession: boolea
     }, 120);
   };
 
-  // Green기관 상단 메뉴(기관 대시보드·활동 관리 등)는 기관 회원으로 로그인한 뒤에만 보임.
-  // 로그인 전의 기관 화면(/org/login · /org/signup 등)은 메뉴 없이 로고만 표시
-  const bare = portal === 'ORG' && !isOrgSession;
+  // Green기관·관리자 상단 메뉴는 그 회원으로 로그인한 뒤에만 보임.
+  // 로그인 전의 기관·관리자 화면(/org/login · /org/signup · /admin/login)은 메뉴 없이 로고만 표시
+  const bare = portal !== 'YOUTH' && role !== portal;
   const menu = bare ? [] : MENU.filter((m) => m.portals.includes(portal));
 
-  // 원본 시안처럼 홈에서는 '봉사활동 찾기'가 현재 메뉴
+  // 홈(/)에서는 어떤 메뉴도 선택하지 않음. 마이페이지(/me)는 봉사 이력서 메뉴가 아님
   const sectionOf = (key: MenuSection['key']) => {
     if (key === 'about') return pathname.startsWith('/about');
-    if (key === 'activities') return pathname === '/' || pathname.startsWith('/activities');
-    if (key === 'resume') return pathname.startsWith('/me');
+    if (key === 'activities') return pathname.startsWith('/activities');
+    if (key === 'resume') return pathname.startsWith('/me/');
     if (key === 'orgHome') return pathname === '/org';
     if (key === 'orgActivities') return pathname.startsWith('/org/activities');
     if (key === 'orgReports') return pathname.startsWith('/org/reports');
+    if (key === 'adminHome') return pathname === '/admin';
+    if (key === 'adminYouth') return pathname.startsWith('/admin/youth');
+    if (key === 'adminOrgs') return pathname.startsWith('/admin/orgs');
+    if (key === 'adminReview') return pathname.startsWith('/admin/activities') || pathname.startsWith('/admin/records');
+    if (key === 'adminSupport') return pathname.startsWith('/admin/support');
     if (key === 'support') return pathname.startsWith('/support') || pathname.startsWith('/verify');
     return false;
   };
@@ -201,7 +223,7 @@ function Header({ portal, isOrgSession }: { portal: Portal; isOrgSession: boolea
       }}
     >
       <div className="container header-inner">
-        <Brand tagline={portal === 'ORG' ? '기관의 실천을 ESG경영으로' : '청년의 실천을, 사회적 가치로'} />
+        <Brand tagline={portal === 'ORG' ? '기관의 실천을 ESG경영으로' : portal === 'ADMIN' ? 'GreenStep 관리자' : '청년의 실천을, 사회적 가치로'} />
         {!bare && (
         <>
         <nav className={`main-nav${mobile ? ' open' : ''}`} aria-label="주 메뉴">
@@ -255,7 +277,7 @@ function Header({ portal, isOrgSession }: { portal: Portal; isOrgSession: boolea
 /* ───────── 푸터 ───────── */
 
 /** 이용약관 · 개인정보 안내는 새 브라우저 창으로 */
-const openInfo = (k: InfoKind) => openPopup(`/popup/info/${k}`, 'greenstep-info', { width: 640, height: 520 });
+const openInfo = (k: InfoKind) => openPopup(`/popup/info/${k}`, 'greenstep-info', { width: 760, height: 760 });
 
 function Footer() {
   const notify = useToast();
@@ -271,6 +293,7 @@ function Footer() {
               <strong>개인정보처리방침</strong>
             </button>
             <Link className="text-button" to="/support">고객지원</Link>
+            <Link className="text-button" to="/admin/login">관리자</Link>
             {api.mode === 'mock' && (
               <button
                 onClick={async () => {
@@ -297,8 +320,8 @@ function Footer() {
 export function Layout({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const { session } = useAuth();
-  const isOrgSession = session?.role === 'ORG';
-  const portal = usePortal(isOrgSession);
+  const role = (session?.role ?? null) as Portal | null;
+  const portal = usePortal(role);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -308,7 +331,7 @@ export function Layout({ children }: { children: ReactNode }) {
     <>
       <a className="skip" href="#main">본문 바로가기</a>
       <UtilityBar portal={portal} />
-      <Header portal={portal} isOrgSession={isOrgSession} />
+      <Header portal={portal} role={role} />
       <main id="main">{children}</main>
       <Footer />
     </>

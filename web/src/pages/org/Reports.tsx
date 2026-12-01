@@ -13,7 +13,8 @@ import { downloadCsv } from '../../lib/csv';
 import { PLACEHOLDERS } from '../../lib/placeholders';
 import { DEFAULT_HEADLINE, DESIGNS } from '../../lib/report';
 import { dateDot, num, pct, won } from '../../lib/format';
-import { CATEGORY_META } from '../../lib/sroi';
+import { CATEGORY_META, PRICES, REPORT_FREE_REVISIONS } from '../../lib/sroi';
+import { PaymentCancelled, requestPayment } from '../../lib/payment';
 
 /** 편집 항목 — 순서대로 표시. kind: 한 줄(input) / 여러 줄(textarea) */
 const FIELDS: { key: keyof ReportSections; label: string; kind: 'line' | 'text'; max: number; rows?: number; tag: string; help: string; placeholder?: string }[] = [
@@ -25,7 +26,7 @@ const FIELDS: { key: keyof ReportSections; label: string; kind: 'line' | 'text';
   { key: 'plan', label: '내년 계획', kind: 'text', max: 2000, rows: 4, tag: '기관 입력', help: '줄마다 "시기 | 내용" (최대 4줄 권장). 예) 2027 상반기 | 아동 1:1 돌봄 정원 16명으로 확대' },
 ];
 const SECTION_LABEL = Object.fromEntries(FIELDS.map((f) => [f.key, f.label])) as Record<keyof ReportSections, string>;
-const STATUS_LABEL = { DRAFT: ['작성 중', 'st-gray'], PAID: ['결제 완료', 'st-blue'], PUBLISHED: ['발행 완료', 'st-green'] } as const;
+const STATUS_LABEL = { DRAFT: ['작성 중 · 결제 전', 'st-gray'], PAID: ['결제 완료', 'st-blue'], PUBLISHED: ['발행 완료', 'st-green'] } as const;
 
 /* ───────── 편집기 ───────── */
 
@@ -203,11 +204,17 @@ function Body() {
       replace(await fn());
       notify(msg);
     } catch (e) {
-      notify(errorMessage(e));
+      notify(e instanceof PaymentCancelled ? '결제를 취소했습니다.' : errorMessage(e));
     } finally {
       setBusy(false);
     }
   };
+  /** 결제 창(목업)에서 결제 → 결제 완료 처리 */
+  const payReport = (r: CsrReport) =>
+    run(async () => {
+      const method = await requestPayment('report', `${r.year}년 ESG 경영 보고서 (v${r.version})`, PRICES.report);
+      return api.reports.markPaid(r.id, method);
+    }, `결제가 완료되었습니다. 이제 발행할 수 있고, 발행 후 ${REPORT_FREE_REVISIONS}번까지 무료로 수정할 수 있습니다.`);
 
   const exportMonthly = (s: ReportSnapshot) =>
     downloadCsv(
@@ -274,7 +281,7 @@ function Body() {
           <small>가로형 A4 3면 · 디자인 A·B·C안</small>
         </div>
         <ol className="mb-5 grid grid-cols-4 gap-2 text-[14px]">
-          {['① 내용 작성·미리보기', '② 결제 완료 (데모)', '③ 발행 · 확인번호 발급', '④ PDF 저장·진위 조회'].map((t, i) => {
+          {['① 내용 작성·미리보기', `② 결제 (${won(PRICES.report)}원)`, '③ 발행 · 확인번호 발급', '④ PDF 저장·진위 조회'].map((t, i) => {
             const step = !current ? 0 : current.status === 'DRAFT' ? 0 : current.status === 'PAID' ? 1 : 3;
             return (
               <li key={t} className={`rounded-md border px-3 py-2 ${i <= step ? 'border-primary bg-soft font-bold text-hover' : 'border-line text-muted'}`}>
@@ -315,12 +322,23 @@ function Body() {
                   </p>
                 )}
                 {current.publishedAt && <p className="text-muted">발행 {dateDot(current.publishedAt)} · 집계 스냅샷 고정</p>}
-                {current.status === 'DRAFT' && <p className="mt-1 text-muted">워터마크가 있는 미리보기입니다. 결제 후 발행할 수 있습니다.</p>}
+                {current.status === 'DRAFT' && (
+                  <p className="mt-1 text-muted">
+                    워터마크가 있는 미리보기입니다. {won(PRICES.report)}원을 결제하면 발행할 수 있고, 발행 후 {REPORT_FREE_REVISIONS}번까지 무료로 수정할 수 있습니다.
+                  </p>
+                )}
                 {current.status === 'PAID' && <p className="mt-1 text-muted">발행하면 그 시점 집계가 고정되고 확인번호가 발급됩니다.</p>}
+                {current.status !== 'DRAFT' && (
+                  <p className="mt-2">
+                    무료 수정{' '}
+                    <strong>{Math.max(0, REPORT_FREE_REVISIONS - (current.revision ?? 0))} / {REPORT_FREE_REVISIONS}회</strong> 남음
+                    {current.revision > 0 && <span className="text-muted"> (이번 버전은 {current.revision}번째 수정)</span>}
+                  </p>
+                )}
               </div>
               {current.status === 'DRAFT' && (
-                <button className="button primary" disabled={busy} onClick={() => run(() => api.reports.markPaid(current.id), '결제 완료 처리했습니다. (데모 · 실결제 없음)')}>
-                  결제 완료 (데모)
+                <button className="button primary" disabled={busy} onClick={() => payReport(current)}>
+                  결제하기 ({won(PRICES.report)}원)
                 </button>
               )}
               {current.status === 'PAID' && (
@@ -335,9 +353,26 @@ function Body() {
               {current.status === 'PUBLISHED' && (
                 <>
                   <button className="button primary" onClick={() => window.print()}><Icon name="print" />PDF 저장·인쇄</button>
-                  <button className="button" disabled={busy} onClick={() => run(() => api.reports.newVersion(current.id), `v${current.version + 1} 새 버전을 만들었습니다. 발행하면 새 확인번호가 부여됩니다.`)}>
-                    수정하기 (새 버전)
-                  </button>
+                  {current.revision < REPORT_FREE_REVISIONS ? (
+                    <button
+                      className="button"
+                      disabled={busy}
+                      onClick={() => run(() => api.reports.newVersion(current.id), `v${current.version + 1} 새 버전을 만들었습니다. (무료 수정 ${current.revision + 1}/${REPORT_FREE_REVISIONS}회) 발행하면 새 확인번호가 부여됩니다.`)}
+                    >
+                      수정하기 (무료 {REPORT_FREE_REVISIONS - current.revision}회 남음)
+                    </button>
+                  ) : (
+                    <button
+                      className="button"
+                      disabled={busy}
+                      onClick={() =>
+                        confirm(`무료 수정 ${REPORT_FREE_REVISIONS}회를 모두 사용했습니다. 새 버전은 다시 결제(${won(PRICES.report)}원)한 뒤 발행할 수 있습니다. 새 버전을 만들까요?`) &&
+                        run(() => api.reports.newVersion(current.id), `v${current.version + 1} 새 버전을 만들었습니다. 결제 후 발행할 수 있습니다.`)
+                      }
+                    >
+                      수정하기 (재결제 필요)
+                    </button>
+                  )}
                 </>
               )}
               {current.status !== 'PUBLISHED' && (

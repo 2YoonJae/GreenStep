@@ -113,7 +113,7 @@ function Body() {
                     <span className="ml-1 text-muted">({p.hours}h)</span>
                   </td>
                   <td className="num text-[13px] text-muted">
-                    {won(p.rateSnapshot)}원 × {p.weightSnapshot.toFixed(1)}
+                    {p.source === '1365' ? `${won(p.rateSnapshot)}원` : `${won(p.rateSnapshot)}원 × ${p.weightSnapshot.toFixed(1)}`}
                   </td>
                   <td className={`num font-bold ${p.status === 'APPROVED' ? '' : 'text-muted'}`}>{won(p.valueKrw)}원</td>
                   <td><RecordStatus status={p.status} /></td>

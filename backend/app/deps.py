@@ -37,6 +37,7 @@ def member_out(mb: m.OrgMember) -> s.OrgMemberOut:
     return s.OrgMemberOut(
         id=str(mb.member_id), user_id=str(mb.user_id), organization_id=str(mb.organization_id), role=mb.role,
         membership_status=mb.membership_status, joined_at=mb.joined_at, email=mb.user.email, name=mb.user.name,
+        phone=mb.phone or "", department=mb.department or "", position=mb.position or "", account_status=mb.user.account_status,
     )
 
 
@@ -59,6 +60,7 @@ def activity_out(a: m.Activity, cls: type[s.ActivityOut] = s.ActivityOut, **extr
             difficulty=d.weight_difficulty if d else False, shortage=d.weight_shortage if d else False, vulnerable=d.weight_vulnerable if d else False,
         ),
         views=d.view_count if d else 0,
+        weight_note=d.weight_note if d else "", review_reason=d.review_reason if d else None, reviewed_at=d.reviewed_at if d else None,
         **extra,
     )
 
@@ -101,6 +103,16 @@ def require_org(p: Principal = Depends(current_principal), db: Session = Depends
     if ctx.org.verification_status != "APPROVED":
         raise HTTPException(403, "운영자 심사가 끝난 뒤 이용할 수 있습니다.")
     return ctx
+
+
+def require_admin(p: Principal = Depends(current_principal), db: Session = Depends(get_db)) -> m.User:
+    """관리자 (admin_accounts 에 있는 users)"""
+    if p.role != "ADMIN":
+        raise HTTPException(403, "관리자만 이용할 수 있습니다.")
+    admin = db.get(m.AdminAccount, p.user_id)
+    if admin is None or admin.user.account_status != "ACTIVE":
+        raise HTTPException(401, "계정을 찾을 수 없습니다.")
+    return admin.user
 
 
 def own_activity(db: Session, ctx: OrgContext, activity_id: str) -> m.Activity:

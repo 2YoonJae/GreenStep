@@ -65,11 +65,13 @@
 ### Green청년
 
 - **서비스 소개** (`/about`) — 서비스 개요 · 사회적 가치 산정 · 이용 가이드 (기획서 기준. 푸터 「서비스 소개」도 이곳으로)
-- **봉사활동 찾기** — 키워드·분야·지역·정렬·마감 임박 필터, `GreenStep 공고` / `1365 공고` 탭
+- **봉사활동 찾기** — 키워드·분야·지역·정렬·마감 임박 필터, `GreenStep 공고` / `1365 공고` 탭, 모집 상태 `전체 / 모집 중 / 마감` (마감 공고도 열람 가능, 신청 불가)
+- **관심 활동** — 카드·상세의 책갈피로 저장(청년 계정별 DB), 「봉사활동 찾기 → 관심 활동」(`/activities?saved=1`)·마이페이지에서 모아 보기
 - **활동 상세** — 1회 참여 시 예상 사회적 가치와 계산기. 1365 공고는 출처를 표기하고 1365 원문 신청 링크로 안내
-- **봉사 참여 확인** — 우리 사이트 공고는 신청만 하면 기관이 활동일·시간을 확인해 승인 → 바로 봉사 이력서에 반영. 1365 공고 활동은 「활동 기록 제출」로 확인서를 올리고 `검증 대기` 상태로 따로 관리
-- **봉사 이력서** — 기관 승인 기록만으로 A4 이력서 발급, 「03. 수행 업무」 대표 활동 3개는 발급할 때 청년이 선택, 확인번호 부여, `/verify`에서 진위 조회
-- **마이페이지** — 오른쪽 위 `홍길동님 · 마이페이지`에서 신청 내역·누적 가치·프로필 관리
+- **봉사 참여 확인** — 우리 사이트 공고는 신청만 하면 기관이 활동일·시간을 확인해 승인 → 바로 봉사 이력서에 반영. 1365 공고 활동은 「활동 기록 제출」로 확인서 **사진(JPG·PNG, 5MB 이하)** 을 올리면 `검증 대기` → 관리자가 봉사 종류·활동 장소·확인 기관을 적어 승인하면 이력서에 「GreenStep 확인 · 승인」으로 표시
+- **봉사 이력서** — 승인 기록만으로 A4 이력서 발급, 「03. 수행 업무」 대표 활동 3개는 발급할 때 청년이 선택. **발급할 때마다 3,000원** 결제 창(목업, 새 창) → 확인번호 부여, `/verify`에서 진위 조회
+- **마이페이지** — 오른쪽 위 `홍길동님 · 마이페이지`에서 신청 내역·누적 가치·관심 활동, 회원정보 수정·**비밀번호 변경·회원 탈퇴**
+- **고객지원** — 상단 메뉴 봉사 이력서 오른쪽. 공지사항·자주 묻는 질문은 DB에 저장되고 관리자가 추가·수정·삭제
 
 ### 홈 문서 목업
 
@@ -79,15 +81,25 @@
 
 ### Green기관
 
-- **기관 회원가입** (`/org/signup`) — GreenStep이 발급한 **기관 코드 키** + 사업자등록번호 등 기관 정보 입력 → 운영자 **심사 대기** → 승인 후 공고 등록 가능. 청년 회원가입(`/signup`)과 분리된 페이지, 상단 메뉴 없음
+- **기관 회원가입** (`/org/signup`) — 기관이 GreenStep에 먼저 연락 → **관리자가 기관 정보를 등록하고 랜덤 기관 코드 키 발급** → 직원이 키 + 본인 정보(이름·이메일·비밀번호·연락처·부서·직책)로 가입. 키 1개 = 기관 1곳, 같은 기관 직원 여러 명(첫 가입자 OWNER). 청년 회원가입(`/signup`)과 분리된 페이지, 상단 메뉴 없음
 - **기관 전용 로그인** (`/org/login`) — 청년 로그인과 분리된 페이지, 상단 메뉴 없이 로그인만
 - **청년 포털과 분리** — Green기관 상단 메뉴는 기관 로그인 후에만 보이고, 로그인 전 기관 화면(`/org/*`)은 기관 로그인 페이지로 이동
-- **활동 관리** — DB 컬럼과 1:1로 맞춘 공고 작성 폼, 임시저장·게시·마감, 난이도 가중치 자동 후보 표시
+- **활동 관리** — DB 컬럼과 1:1로 맞춘 공고 작성 폼. **가산 항목(직무 난이도 +0.2 · 모집 부족 +0.2 · 취약 지역 +0.1) 신청 + 사유** → 「승인 요청」 → 관리자 승인 후 게시(반려 시 사유 표시·재요청)
 - **기관 대시보드** — 「신청자 봉사 활동 확인」: 신청한 청년별로 활동일·시간을 적고 승인/반려(사유) — 새 창. 승인하면 바로 청년 봉사 이력서·기관 집계에 반영. KPI
-- **ESG 경영 보고서** — 월별·활동별 집계, 워터마크 미리보기 → 결제(데모) → 발행(확인번호 `GS-YYYY-xxxx-XXXX`)
+- **ESG 경영 보고서** — 월별·활동별 집계, 워터마크 미리보기 → **결제 10,000원**(목업 결제 창) → 발행(확인번호 `GS-YYYY-xxxx-XXXX`). 발행 후 수정(새 버전)은 **3번까지 무료**, 그 뒤는 다시 결제
+- **마이페이지** (`/org/me`, 대시보드와 별개) — 내 정보(이름·연락처·부서·직책)·기관 정보(주소·공식 이메일·소개) 수정, 비밀번호 변경, 회원 탈퇴. 기관명·유형·사업자번호는 관리자만
+
+### 관리자
+
+- **관리자 로그인** (`/admin/login`, 푸터 「관리자」) — 아이디 `admin` / 비밀번호 `admin1!` (관리자가 없을 때 서버가 생성, `ADMIN_LOGIN_ID`·`ADMIN_PASSWORD`로 변경. 공개 서버에서는 반드시 바꾸고 로그인 후 비밀번호 변경)
+- **관리자 홈** — 회원·기관 수, 공고 승인 대기, 1365 확인서 검증 대기, 누적 가치, 결제 합계
+- **청년 회원** — 목록·상세(개인정보, 신청 내역, 봉사 활동 기록, 발급한 봉사 이력서 보기(새 창), 결제 내역), 이용 정지/해제, **정보 수정(비밀번호 포함)·계정 삭제(탈퇴와 같은 익명화)**
+- **기관 관리** — 기관 등록(→ 기관 코드 키 발급)·수정·이용 중지, 키 재발급, 직원 개인정보·정지·해제, 공고, **ESG 데이터**(연도별 집계), ESG 경영 보고서 보기(새 창), 신청자 봉사 활동 확인(기관 대신 승인/반려)
+- **심사** — 공고 승인(가산 항목 확인 → 가중치 확정, 반려 사유) · **1365 활동확인서 검증**(첨부 사진 보기 → 봉사 종류·활동 장소·확인 기관 입력 후 승인 → 봉사 이력서 반영 / 반려)
+- **고객지원 관리** (`/admin/support`) — 공지사항(상단 고정·게시일)·자주 묻는 질문(분류·순서) 추가·수정·삭제. 기관 직원도 정보 수정·계정 삭제 가능
 
 > [!IMPORTANT]
-> 집계·이력서·보고서에는 **기관이 승인(APPROVED)한 기록만** 반영합니다. 기관의 ESG 등급은 매기지 않습니다.
+> 집계·이력서·보고서에는 **승인(APPROVED)된 기록만** 반영합니다 (GreenStep 공고 = 기관 승인, 1365 확인서 = 관리자 검증. 1365 기록은 기관 집계에는 없음). 기관의 ESG 등급은 매기지 않습니다.
 
 ---
 
@@ -100,7 +112,7 @@
 | 항목 | 기준 |
 | --- | --- |
 | 표준 단가 | 2026년 최저임금 **10,320원** / 돌봄·보육 분야 **11,120원** |
-| 기관 가중치 | 1.0 ~ 1.5. 신규 활동은 난이도 키워드로 **자동 후보만 표시**, 운영자 확인 전에는 **1.0** 적용 |
+| 기관 가중치 | 1.0 ~ 1.5. 기관이 공고 등록 때 가산 항목(직무 난이도 +0.2 · 모집 부족 +0.2 · 취약 지역 +0.1)을 신청 → **관리자가 공고 승인 때 확정**, 그 전에는 **1.0** |
 | 스냅샷 | 단가·가중치는 기록 제출 시점 값으로 고정 (나중에 기준이 바뀌어도 과거 기록은 그대로) |
 
 > 예) 돌봄 활동 4시간, 가중치 1.0 → `4 × 11,120 × 1.0 =` **44,480원**
@@ -181,7 +193,9 @@ erDiagram
 | --- | --- |
 | **노션 기준 11개** | `users` · `organizations` · `org_members` · `activities` · `applications` · `participations` · `evidence_documents` · `verification_logs` · `record_attributions` · `valuation_rules` · `social_value_calculations` |
 | **확장 3개 (1:1)** | `user_profiles` (학교·희망 분야·마케팅 동의) · `organization_profiles` (기관 소개) · `activity_details` (한 줄 소개·회당 시간·대상·수행 업무·가중치·조회수) |
-| **기관 코드 키 1개** | `organization_keys` (발급 키·사용 기관·사용일) — 미사용 키만 기관 가입에 쓸 수 있음 |
+| **기관 코드 키 1개** | `organization_keys` (발급 키·기관·처음 가입일) — 관리자가 기관 등록 때 발급, 키 1개 = 기관 1곳, 직원 여러 명 |
+| **고객지원 (0011)** | `notices` (공지사항) · `faqs` (자주 묻는 질문) — 관리자가 관리 |
+| **관리자 · 관심 활동 · 결제 (0009)** | `admin_accounts` (관리자 users) · `saved_activities` (청년 관심 활동) · `payments` (목업 결제: 이력서 3,000원 · 보고서 10,000원) |
 | **활동 기록 확장 1개 (1:1)** | `participation_details` (제출 메모·제출/처리 일시·처리 담당자·반려 사유) |
 | **ESG 경영 보고서 1개** | `esg_reports` (연도·버전·디자인 A/B/C·상태·본문(인사말 제목·인사말·서명·기관 소개·성과·계획)·AI 사용 횟수·발행 스냅샷 JSONB·확인번호) |
 | **이력서 발급본 1개** | `resume_documents` (확인번호·총 시간·총 가치·발급 시점 내용 `snapshot` JSONB) — 발급 후 고정, `/verify` 진위 조회 |
@@ -192,13 +206,17 @@ erDiagram
 | 화면 | 저장 위치 |
 | --- | --- |
 | 청년 회원가입 | `users` (email, password_hash, name) + `user_profiles` |
-| 기관 회원가입 | `organization_keys` 확인·귀속 + `organizations` (verification_status = `PENDING`, business_api_key) + `organization_profiles`(빈 소개) + 담당자 `users` + `org_members` (role = `OWNER`) |
-| 기관 공고 등록 | `activities` (제목·분야·모집/활동 기간·정원·지역·상태) + `activity_details` |
+| 관리자 기관 등록 | `organizations` (APPROVED) + `organization_profiles` + `organization_keys` (임의 키 `GS-XXXX-XXXX`) |
+| 기관 직원 가입 | `organization_keys` 로 기관 확인 → 직원 `users` + `org_members` (첫 직원 `OWNER`, 이후 `MANAGER`, phone·department·position) |
+| 기관 공고 등록 | `activities` (승인 요청 → status `PENDING`) + `activity_details` (가산 항목 신청·weight_note) → 관리자 승인 `RECRUITING`(weight 확정) / 반려 `REJECTED`(review_reason) |
 | 1365 공고 수집 | `activities` (source_type = `1365`) + `activity_details` |
 | 활동 신청 · 취소 | `applications` (APPLIED / CANCELLED) + `activities.applicant_count` |
 | 활동 기록 제출 (1365 확인서) | `participations` (activity_id NULL, record_source `1365`, PENDING) + `participation_details` (활동명·수요처·분야·파일명) + `evidence_documents` (`1365_CERT`, 비공개 저장 경로) + `social_value_calculations` (분야 단가 × 1.0) |
 | 기관 승인 · 반려 | `participations` (APPROVED·approved_minutes / REJECTED) + `participation_details` (처리 담당자·반려 사유) + `verification_logs` + `record_attributions` |
-| 봉사 이력서 발급 | `participations`(APPROVED) + `social_value_calculations`(스냅샷) 집계 → `resume_documents` |
+| 1365 확인서 검증 (관리자) | `participations` APPROVED / REJECTED + `participation_details` (처리자·사유) + `verification_logs` (MANUAL) |
+| 봉사 이력서 발급 | `participations`(APPROVED) + `social_value_calculations`(스냅샷) 집계 → `resume_documents` + `payments` (RESUME) |
+| 관심 활동 | `saved_activities` |
+| 회원 탈퇴 | `users` WITHDRAWN + 이름·이메일·학교·연락처 익명화, 유효 신청 취소, 발급본 스냅샷의 이름·이메일 삭제 |
 | ESG 경영 보고서 | 자기 기관 공고의 `participations`(APPROVED) 연간 집계 + 기관이 쓴 본문 → `esg_reports` (발행 시 집계 스냅샷 고정) |
 | 기관 기본 소개 | `organization_profiles.intro` (보고서 편집기의 「기관 기본 소개로 저장」) |
 
@@ -209,13 +227,16 @@ erDiagram
 - `org_members.password_hash` 는 ERD에 없어 만들지 않음
 - `businiess_api_key` 는 0001 에서 뺐다가 `0004` 에서 `organizations.business_api_key VARCHAR(20)` (철자 수정)로 추가 — 기관 코드 키
 - `DATETIME` → `TIMESTAMPTZ`
-- 상태값은 영문 코드 + `CHECK` 제약 (`DRAFT` / `RECRUITING` / `CLOSED` / `CANCELLED` 등)
+- 상태값은 영문 코드 + `CHECK` 제약 (`DRAFT` / `PENDING` / `REJECTED` / `RECRUITING` / `CLOSED` / `CANCELLED` 등)
 - 마이그레이션 `0003` 에서 `activity_details.image_url` 삭제 (공고 사진 기능 제거)
 - 마이그레이션 `0004` 에서 `organization_keys` 테이블 + `organizations.business_api_key` 추가
 - 마이그레이션 `0005` 에서 `resume_documents` 테이블 추가 (봉사 이력서 발급본)
 - 마이그레이션 `0006` 에서 `participation_details` 확장 테이블 추가 (노션 `participations` 표에 없는 메모·반려 사유 등)
 - 마이그레이션 `0007` 에서 `esg_reports` 테이블 추가 (ESG 경영 보고서)
 - 마이그레이션 `0008` 에서 `participation_details` 에 1365 기록 정보(활동명·수요처·분야·확인서 파일명) 추가. 확인서 파일은 `evidence_documents` + 비공개 볼륨 `uploads`
+- 마이그레이션 `0009` 에서 관리자·공고 심사(`activities.status` PENDING·REJECTED, `activity_details` weight_note·review_reason·reviewed_at)·직원 정보(`org_members` phone·department·position)·`saved_activities`·`payments`·`esg_reports.revision`(무료 수정 회차) 추가, `organization_keys_used_ck` 제거
+- 마이그레이션 `0010` 에서 게시된 공고의 예전 자동 후보(`CANDIDATE`) 가중치 상태를 `NONE` 으로 정리
+- 마이그레이션 `0011` 에서 `notices` · `faqs` 테이블(처음 내용 포함) + `participation_details` 관리자 확인 정보(verified_work · verified_place · verified_org) 추가
 
 </details>
 
@@ -227,35 +248,45 @@ erDiagram
 
 | 구분 | 메서드 · 경로 | 설명 |
 | --- | --- | --- |
-| 인증 | `POST /auth/youth/signup` · `/auth/org/signup` | 청년 / 기관 회원가입 |
-| | `POST /auth/youth/login` · `/auth/org/login` | 청년 / 기관 로그인 |
+| 인증 | `POST /auth/youth/signup` · `/auth/org/signup` | 청년 회원가입 / 기관 직원 가입 `{orgKey, manager}` |
+| | `POST /auth/youth/login` · `/auth/org/login` · `/auth/admin/login` | 청년 / 기관 / 관리자(`{loginId, password}`) 로그인 |
+| | `POST /me/password` · `/me/withdraw` | 비밀번호 변경 · 회원 탈퇴 (비밀번호 확인) |
 | | `POST /auth/refresh` · `/auth/logout` | 토큰 갱신 (refresh 쿠키) · 로그아웃 |
 | | `PATCH /me` | 청년 프로필 수정 |
-| 공개 | `GET /activities` | 공고 목록 (q · region · category · source · sort · closing · page) |
+| 공개 | `GET /activities` | 공고 목록 (q · region · category · source · status(open·closed) · sort · closing · page) — 모집 중 + 마감 |
 | | `GET /activities/{id}` | 공고 상세 |
 | | `GET /stats` | 플랫폼 KPI |
 | | `GET /verify/{확인번호}` | 진위 조회 — 봉사 이력서 `GSR-`(마스킹 이름) · ESG 경영 보고서 `GS-`(기관명·버전) |
 | 청년 | `POST` `DELETE /activities/{id}/applications` | 활동 신청 · 취소 (GreenStep 공고, 모집 중·정원 이내 / 활동 시작 전까지 취소) |
 | | `GET /me/applications` | 내 신청 목록 |
 | | `GET` `POST /me/participations` | 내 활동 기록 · GreenStep 기록 제출 (API만 유지 — 웹 화면은 1365 확인서 제출만) |
-| | `POST /me/participations/external` | 1365 활동확인서 기록 제출 (multipart, PDF·JPG·PNG 5MB, 내용 시그니처 확인) → 검증 대기 |
-| | `GET` `POST /me/resume` | 최근 발급 이력서 · 새로 발급 (승인 기록 집계 → 확인번호 부여, 본문 `{featured}` = 03 수행 업무 대표 활동 최대 3개) |
+| | `POST /me/participations/external` | 1365 활동확인서 기록 제출 (multipart, JPG·PNG 사진만 5MB, 내용 시그니처 확인) → 검증 대기 |
+| | `GET` `POST /me/resume` | 최근 발급 이력서 · 새로 발급 (`{featured, paymentMethod}` — 3,000원 목업 결제 기록 + 확인번호 부여) |
+| | `GET /me/saved` · `PUT` `DELETE /me/saved/{id}` | 관심 활동 목록 · 저장 · 해제 |
 | 기관 | `GET /org/me` · `GET /org/dashboard` | 기관 정보 · 대시보드 |
-| | `PATCH /org/me` | 기관 기본 소개 수정 |
+| | `PATCH /org/me` · `PATCH /org/me/member` | 기관 소개·주소·공식 이메일 수정 · 내 직원 정보 수정 |
 | | `GET /org/reports/summary?year=` | 연간 실시간 집계 |
 | | `GET` `POST /org/reports` · `PATCH /org/reports/{id}` | 보고서 목록 · 작성 시작 · 디자인/본문 수정 |
-| | `POST /org/reports/{id}/pay` · `/publish` · `/versions` · `/ai-draft` | 결제 완료(데모) · 발행(스냅샷 고정·확인번호) · 새 버전 · AI 초안(문장 틀) |
+| | `POST /org/reports/{id}/pay` · `/publish` · `/versions` · `/ai-draft` | 결제 `{method}` 10,000원(목업) · 발행(스냅샷 고정·확인번호) · 새 버전(무료 3회, 이후 재결제) · AI 초안(문장 틀) |
 | | `GET` `POST /org/activities` | 내 공고 목록 · 등록 |
 | | `GET` `PUT` `DELETE /org/activities/{id}` | 공고 조회 · 수정 · 삭제 |
-| | `PATCH /org/activities/{id}/status` | 게시 · 마감 등 상태 변경 |
+| | `PATCH /org/activities/{id}/status` | 승인 요청(RECRUITING → PENDING) · 요청 취소 · 마감 · 취소 |
 | | `GET /org/participations?status=` | 내 기관 공고의 활동 기록 (승인 대기 등) |
 | | `POST /org/participations/{id}/approve` · `/reject` | 기록 승인 · 반려 (반려 사유 필수) |
 | | `GET /org/applicants` | 내 기관 공고에 신청한 청년 + 신청별 승인·반려 현황 |
 | | `POST /org/applications/{id}/records` | 신청자 활동 직접 확인 `{date, startTime, endTime, approve, reason}` → 기록 생성과 동시에 승인 / 반려 |
-| | `POST /org/demo/approve-review` | (데모) 가입 심사 승인 |
+| 관리자 | `GET /admin/overview` | 운영 현황 |
+| | `GET /admin/youth` · `/admin/youth/{id}` · `PATCH /admin/users/{id}/status` | 청년 목록 · 상세 · 이용 정지/해제 |
+| | `GET` `POST /admin/orgs` · `GET` `PATCH /admin/orgs/{id}` · `POST /admin/orgs/{id}/key` · `DELETE /admin/members/{id}` | 기관 목록 · 등록(키 발급) · 상세 · 수정 · 키 재발급 · 직원 해제 |
+| | `GET /admin/orgs/{id}/summary?year=` · `/admin/reports/{id}` · `/admin/resumes/{no}` | ESG 데이터 · 보고서 · 이력서 발급본 |
+| | `GET /admin/orgs/{id}/applicants` · `POST /admin/applications/{id}/records` | 신청자 확인 · 기관 대신 승인/반려 |
+| | `GET /admin/activities?status=` · `POST /admin/activities/{id}/review` | 공고 심사 `{approve, flags, reason}` |
+| | `GET /admin/external-records?status=` · `POST /admin/participations/{id}/review` · `GET …/certificate` | 1365 확인서 목록 · 검증 `{approve, work, place, org, reason}` · 첨부 사진 |
+| | `PATCH /admin/youth/{id}` · `PATCH /admin/members/{id}` · `DELETE /admin/users/{id}` | 청년 · 기관 직원 정보 수정(새 비밀번호 포함) · 계정 삭제(익명화) |
+| | `POST /admin/notices` · `PATCH` `DELETE /admin/notices/{id}` · 같은 형식 `/admin/faqs` | 공지사항 · 자주 묻는 질문 관리 |
 
 > [!NOTE]
-> **권한 규칙** — 역할(청년/기관) 확인, 자기 기관 데이터만 접근, 심사 승인(`APPROVED`)된 기관만 공고 등록, 임시저장 공고는 비공개, 가중치는 서버가 판정합니다.
+> **권한 규칙** — 역할(청년/기관/관리자) 확인, 자기 기관 데이터만 접근, 이용 중(`APPROVED`) 기관만 공고 등록, 게시 전(임시저장·승인 대기·반려) 공고는 작성 기관·관리자만, 가중치는 관리자가 확정합니다.
 
 ---
 
@@ -288,10 +319,10 @@ erDiagram
 │  ├─ .env.example           # 설정 견본 (.env 로 복사해서 사용)
 │  └─ Dockerfile
 ├─ backend/                  # FastAPI
-│  ├─ alembic/versions/      # 0001 스키마(.sql 원본) · 0002 수집 테이블 · 0003 사진 컬럼 삭제 · 0004 기관 코드 키 · 0005 이력서 발급본
+│  ├─ alembic/versions/      # 0001 스키마(.sql 원본) · 0002 수집 · 0003 사진 삭제 · 0004 기관 코드 키 · 0005 이력서 · 0006 기록 확장 · 0007 보고서 · 0008 1365 기록 · 0009 관리자·심사·결제 · 0010 가중치 상태 정리
 │  └─ app/
 │     ├─ main.py             # 라우터 등록 (/api/v1)
-│     ├─ routers/            # auth · org(공고·기록 승인) · reports(ESG 경영 보고서) · youth(신청·기록 제출·이력서·확인번호 조회) · public
+│     ├─ routers/            # auth · admin(관리자) · org(공고·기록 승인) · reports(ESG 경영 보고서) · youth(신청·기록 제출·이력서·관심 활동·확인번호 조회) · public
 │     ├─ records.py          # 활동 기록 공통 계산 (한국 시간 · 0.5시간 단위 · 제출 시점 스냅샷)
 │     ├─ models.py           # SQLAlchemy 모델
 │     ├─ schemas.py          # Pydantic 스키마 (camelCase 응답)
@@ -304,7 +335,7 @@ erDiagram
       ├─ api/                # Api 인터페이스 · endpoints · http/ · mock/
       ├─ components/         # Layout(포털 탭·메가메뉴) · Guards · HeroBanner · PopupShell(새 창 틀) · ui
       ├─ lib/                # sroi · difficulty · aggregate · menu · auth · theme
-      ├─ pages/              # 공개 화면(About = 서비스 소개) · youth/ · org/ · popup/(새 창: 문서 목업 · 약관 안내 · 기록 반려)
+      ├─ pages/              # 공개 화면(About = 서비스 소개) · youth/ · org/ · admin/ · popup/(새 창: 문서 목업 · 약관 · 결제 · 기록 반려 · 신청자 확인 · 관리자 심사·문서 보기)
       └─ styles/             # 원본 시안 CSS + Tailwind
 ```
 
@@ -376,12 +407,13 @@ npm run dev     # http://localhost:5173 (VITE_API_MODE 기본값 mock)
 | --- | --- | --- | --- |
 | 청년 | `/login` | `youth@demo.kr` | `demo1234` |
 | 기관 | `/org/login` (Green기관 탭) | `org@demo.kr` | `demo1234` |
+| 관리자 | `/admin/login` (푸터 「관리자」) | 아이디 `admin` | `admin1!` |
 
 청년 데모 계정(김지원)에는 지난 봉사 기록이 시드되어 있어 바로 **봉사 이력서**를 발급해 볼 수 있습니다 — 3개 기관 · 승인 44건 · 115시간 · 1,383,552원 (반려 1건·승인 대기 1건은 미반영).
 
-기관 회원가입용 데모 **기관 코드 키**: `GS-DEMO-0001` · `GS-DEMO-0002` · `GS-DEMO-0003` (한 키당 한 기관). 실제 키는 운영자가 `organization_keys` 에 직접 넣어 발급합니다.
+기관 직원 가입용 데모 **기관 코드 키**: `GS-DEMO-0001`(성남 이웃돌봄복지관) · `GS-DEMO-0002`(마포 청년배움센터) · `GS-DEMO-0003`(우리동네 환경모임). 새 기관은 관리자 화면 「기관 등록」에서 키를 발급합니다.
 
-> 데모 계정은 시연용입니다. `DEMO_MODE=true` 일 때만 시드되며, 실제 운영에서는 `JWT_SECRET`·DB 비밀번호를 반드시 바꿔야 합니다.
+> 데모 계정은 시연용입니다. `DEMO_MODE=true` 일 때만 시드되며(관리자 계정은 항상), 실제 운영에서는 `JWT_SECRET`·DB 비밀번호·`ADMIN_PASSWORD` 를 반드시 바꿔야 합니다. 결제는 목업이라 실제 청구가 없습니다.
 
 ---
 
@@ -390,19 +422,20 @@ npm run dev     # http://localhost:5173 (VITE_API_MODE 기본값 mock)
 | 기능 | mock 모드 | http 모드 (DB) |
 | --- | :---: | :---: |
 | 회원가입 · 로그인 (청년 / 기관) | ✅ | ✅ |
-| 기관 가입 심사 (데모 승인) | ✅ | ✅ |
-| 공고 등록 · 수정 · 상태 변경 | ✅ | ✅ |
-| 공고 목록 · 상세 · 1365 공고 | ✅ | ✅ |
+| 관리자 (회원·기관 관리, 기관 코드 키 발급, 공고 승인, 1365 확인서 검증) | ✅ | ✅ |
+| 기관 직원 가입 (기관 코드 키 + 개인정보) | ✅ | ✅ |
+| 공고 등록(가산 항목 신청) · 관리자 승인 · 상태 변경 | ✅ | ✅ |
+| 공고 목록 · 상세 · 1365 공고 · 마감 공고 · 관심 활동 | ✅ | ✅ |
+| 마이페이지 (정보 수정 · 비밀번호 변경 · 회원 탈퇴) | ✅ | ✅ |
+| 결제 창 목업 (이력서 3,000원 · 보고서 10,000원, 보고서 무료 수정 3회) | ✅ | ✅ |
 | 활동 신청 · 취소 | ✅ | ✅ |
 | 기관 신청자 봉사 활동 확인 (승인 → 이력서 바로 반영 / 반려) | ✅ | ✅ (실제 화면으로 검증) |
-| 1365 활동확인서 기록 제출 (검증 대기) | ✅ | ✅ (검증 주체 미정 — 승인 경로 없음) |
+| 1365 활동확인서 기록 제출 → 관리자 검증 | ✅ (파일은 이름만) | ✅ |
 | 봉사 이력서 발급 (대표 수행 업무 3개 선택) · 확인번호 조회 | ✅ | ✅ |
 | 서비스 소개 (개요 · 사회적 가치 산정 · 이용 가이드) | ✅ | ✅ |
 | 새 브라우저 창 (문서 목업 · 약관 안내 · 신청자 확인 · 기록 반려) | ✅ | ✅ |
 | ESG 경영 보고서 작성 · 발행 (디자인 A·B·C) | ✅ | ✅ |
-| 공지사항 · FAQ | ✅ | 🚧 |
-
-<sub>🚧 = 서버 미구현 (공지·FAQ는 빈 목록으로 표시됩니다).</sub>
+| 공지사항 · FAQ (관리자 추가·수정·삭제) | ✅ | ✅ |
 
 ### 공고 목록 정렬 기준
 
@@ -412,10 +445,8 @@ npm run dev     # http://localhost:5173 (VITE_API_MODE 기본값 mock)
 ### 앞으로 정할 것
 
 - 「마감 임박」 기준 통일 (3일 / 7일)
-- 가중치 기준 (모집 부족 / 취약 지역)
-- ESG 경영 보고서 가격
 - AI 초안 모델
-- 1365 확인서 검증 주체
+- 실제 결제(PG) 연동
 
 ---
 

@@ -11,7 +11,8 @@ _Date = date
 
 OrgType = Literal["WELFARE_CENTER", "WELFARE_FACILITY", "NONPROFIT", "PUBLIC", "COMPANY", "OTHER"]
 Category = Literal["education", "care", "environment", "health"]
-ActivityStatus = Literal["DRAFT", "RECRUITING", "CLOSED", "CANCELLED"]
+ActivityStatus = Literal["DRAFT", "PENDING", "REJECTED", "RECRUITING", "CLOSED", "CANCELLED"]
+PayMethod = Literal["CARD", "TRANSFER", "EASY"]
 
 
 class Camel(BaseModel):
@@ -63,14 +64,26 @@ class OrgMemberOut(Camel):
     # users
     email: str
     name: str
+    # 직원 개인정보 (0009)
+    phone: str = ""
+    department: str = ""
+    position: str = ""
+    account_status: str = "ACTIVE"
+
+
+class AdminOut(Camel):
+    id: str
+    login_id: str
+    name: str
 
 
 class SessionOut(Camel):
-    role: Literal["YOUTH", "ORG"]
+    role: Literal["YOUTH", "ORG", "ADMIN"]
     access_token: str
     user: UserOut | None = None
     member: OrgMemberOut | None = None
     org: OrganizationOut | None = None
+    admin: AdminOut | None = None
 
 
 class WeightFlags(Camel):
@@ -116,6 +129,10 @@ class ActivityOut(Camel):
     weight_status: str
     weight_flags: WeightFlags
     views: int
+    # 공고 심사 (0009)
+    weight_note: str = ""
+    review_reason: str | None = None
+    reviewed_at: datetime | None = None
 
 
 class ActivityDetailOut(ActivityOut):
@@ -181,6 +198,10 @@ class ParticipationOut(Camel):
     reject_reason: str | None = None
     submitted_at: datetime
     reviewed_at: datetime | None
+    # 1365 확인서 기록 — 관리자가 승인하며 적은 봉사 종류 · 활동 장소 · 확인 기관 (0011)
+    verified_work: str | None = None
+    verified_place: str | None = None
+    verified_org: str | None = None
 
 
 class ResumeUserOut(Camel):
@@ -213,6 +234,7 @@ class ResumeActivityOut(Camel):
     first_date: date
     last_date: date
     last_approved_at: date | None
+    verified_by: Literal["ORG", "GREENSTEP"] = "ORG"  # GREENSTEP = 1365 확인서를 GreenStep 관리자가 확인·승인
 
 
 class ResumeRecordOut(Camel):
@@ -231,6 +253,10 @@ class ResumeRecordOut(Camel):
     weight: float
     value: float
     approved_at: _Date | None
+    # 0011 — 1365 기록은 관리자가 적은 활동 장소 · 봉사 종류, 확인 주체 GREENSTEP
+    place: str = ""
+    work: str = ""
+    verified_by: Literal["ORG", "GREENSTEP"] = "ORG"
 
 
 class ResumeDocOut(Camel):
@@ -261,6 +287,7 @@ class ResumeIssueIn(Camel):
     """봉사 이력서 발급 요청. featured = 대표 활동 키(공고 id, 공고 없는 기록은 "활동명|기관명")"""
 
     featured: list[str] = Field(default_factory=list, max_length=20)
+    payment_method: PayMethod  # 발급할 때마다 3,000원 목업 결제
 
 
 ReportDesign = Literal["A", "B", "C"]
@@ -340,6 +367,7 @@ class CsrReportOut(Camel):
     version: int
     theme: ReportDesign
     status: Literal["DRAFT", "PAID", "PUBLISHED"]
+    revision: int = 0  # 발행 후 무료 수정 회차 (0~3). 3이면 다음 수정은 다시 결제
     sections: ReportSectionsOut
     ai_usage: AiUsageOut
     snapshot: ReportSnapshotOut | None
@@ -370,9 +398,36 @@ class AiDraftOut(Camel):
 
 
 class OrgProfileIn(Camel):
-    """organization_profiles — 기관이 직접 고칠 수 있는 항목 (기관 소개)"""
+    """기관이 직접 고칠 수 있는 항목 (보낸 것만): 기관 소개(organization_profiles.intro) · 주소 · 공식 이메일.
+    기관명 · 유형 · 사업자등록번호는 관리자만 수정"""
 
-    intro: str = Field(max_length=1000)
+    intro: str | None = Field(None, max_length=1000)
+    address: str | None = Field(None, min_length=1, max_length=255)
+    contact_email: str | None = Field(None, pattern=r"^\S+@\S+\.\S+$", max_length=255)
+
+
+class OrgMemberUpdateIn(Camel):
+    """기관 직원 본인 정보 (users.name + org_members 개인정보)"""
+
+    name: str = Field(min_length=1, max_length=100)
+    phone: str = Field("", max_length=20)
+    department: str = Field("", max_length=100)
+    position: str = Field("", max_length=100)
+
+
+class PasswordChangeIn(Camel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class WithdrawIn(Camel):
+    password: str = Field(max_length=128)
+
+
+class PayIn(Camel):
+    """목업 결제 — 결제 수단만 받음 (실결제 없음)"""
+
+    method: PayMethod
 
 
 class VerifyResultOut(Camel):
@@ -413,29 +468,26 @@ class YouthSignupIn(Camel):
     profile: UserProfileIn = UserProfileIn()
 
 
-class OrganizationIn(Camel):
-    """organizations (organization_id · verification_status · created_at 은 서버가 정함)"""
-
-    name: str = Field(min_length=1, max_length=200)
-    organization_type: OrgType
-    address: str = Field(min_length=1, max_length=255)
-    contact_email: str = Field(pattern=EMAIL, max_length=255)
-    business_no: str = Field(max_length=12)
-    business_api_key: str = Field(min_length=1, max_length=20)  # GreenStep 이 발급한 기관 코드 키
+class AdminLoginIn(Camel):
+    login_id: str = Field(max_length=255)
+    password: str = Field(max_length=128)
 
 
 class ManagerIn(Camel):
-    """기관 담당자 계정 → users + org_members(role=OWNER)"""
+    """기관 직원 계정 → users + org_members (첫 가입자 OWNER, 이후 MANAGER)"""
 
     name: str = Field(min_length=1, max_length=100)
     email: str = Field(pattern=EMAIL, max_length=255)
     password: str = Field(min_length=8, max_length=128)
+    phone: str = Field(min_length=1, max_length=20)
+    department: str = Field("", max_length=100)
+    position: str = Field("", max_length=100)
 
 
 class OrgSignupIn(Camel):
-    """기관 소개(organization_profiles.intro)는 가입 때 받지 않음 — 빈 값으로 생성"""
+    """기관 직원 가입 — 관리자가 기관을 등록하며 발급한 기관 코드 키 + 직원 개인정보. 기관 정보는 받지 않음"""
 
-    organization: OrganizationIn
+    org_key: str = Field(min_length=1, max_length=20)
     manager: ManagerIn
 
 
@@ -444,14 +496,22 @@ class MeUpdateIn(Camel):
     profile: UserProfileIn | None = None
 
 
+class WeightFlagsIn(Camel):
+    difficulty: bool = False
+    shortage: bool = False
+    vulnerable: bool = False
+
+
 class ActivityDetailsIn(Camel):
-    """activity_details (weight·weight_status·difficulty_reason·view_count 는 서버가 정함)"""
+    """activity_details. 가산 항목(weight_flags)은 기관의 '신청' — 관리자가 공고 승인 때 확정 (weight·weight_status 는 서버가 정함)"""
 
     summary: str = Field("", max_length=80)
     hours_per_session: float = Field(ge=0.5, le=12)
     target_group: str = Field(min_length=1, max_length=100)
     tasks: str = Field(min_length=1, max_length=200)
     individual_support: bool = False
+    weight_flags: WeightFlagsIn = WeightFlagsIn()
+    weight_note: str = Field("", max_length=500)  # 가산 항목 신청 사유
 
 
 class ActivityIn(Camel):
@@ -473,7 +533,9 @@ class ActivityIn(Camel):
 
 
 class ActivityStatusIn(Camel):
-    status: ActivityStatus
+    """기관이 바꿀 수 있는 상태. RECRUITING = 게시 요청(관리자 승인 전이면 PENDING 이 됨)"""
+
+    status: Literal["DRAFT", "RECRUITING", "CLOSED", "CANCELLED"]
 
 
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
@@ -521,3 +583,157 @@ class OrgRecordIn(Camel):
     end_time: str = Field(pattern=HHMM)
     approve: bool
     reason: str = Field("", max_length=500)
+
+
+# ───────── 관리자 ─────────
+
+
+class AdminOverviewOut(Camel):
+    youth_count: int
+    org_count: int
+    member_count: int
+    pending_activities: int  # 공고 승인 대기
+    pending_external: int  # 1365 확인서 검증 대기
+    total_hours: float
+    total_value: float
+    payment_count: int
+    payment_total: int
+
+
+class AdminYouthRowOut(Camel):
+    user: UserOut
+    approved_hours: float
+    approved_value: float
+    record_count: int
+    pending_external: int
+    resume_count: int
+
+
+class AdminResumeRowOut(Camel):
+    confirm_no: str
+    issued_at: datetime
+    total_hours: float
+    total_value: float
+
+
+class AdminPaymentOut(Camel):
+    id: str
+    kind: Literal["RESUME", "REPORT"]
+    amount_krw: int
+    method: str
+    paid_at: datetime
+
+
+class AdminYouthDetailOut(Camel):
+    user: UserOut
+    applications: list[ApplicationViewOut]
+    participations: list[ParticipationOut]
+    resumes: list[AdminResumeRowOut]
+    saved_count: int
+    payments: list[AdminPaymentOut]
+
+
+class AdminOrgRowOut(Camel):
+    org: OrganizationOut
+    key_code: str | None
+    member_count: int
+    activity_count: int
+    pending_activities: int
+    report_count: int
+
+
+class AdminOrgDetailOut(Camel):
+    org: OrganizationOut
+    key_code: str | None
+    key_issued_at: datetime | None
+    key_used_at: datetime | None
+    members: list[OrgMemberOut]
+    activities: list[ActivityOut]
+    reports: list[CsrReportOut]
+
+
+class AdminOrgIn(Camel):
+    """관리자가 등록·수정하는 기관 정보 (organizations + organization_profiles.intro)"""
+
+    name: str = Field(min_length=1, max_length=200)
+    organization_type: OrgType
+    business_no: str = Field(max_length=12)
+    address: str = Field(min_length=1, max_length=255)
+    contact_email: str = Field(pattern=EMAIL, max_length=255)
+    intro: str = Field("", max_length=1000)
+    verification_status: Literal["APPROVED", "REJECTED"] = "APPROVED"  # REJECTED = 이용 중지
+
+
+class ActivityReviewIn(Camel):
+    approve: bool
+    flags: WeightFlagsIn = WeightFlagsIn()  # 승인 때 확정할 가산 항목
+    reason: str = Field("", max_length=500)
+
+
+class RecordReviewIn(Camel):
+    """1365 확인서 검증. 승인할 때는 관리자가 봉사 종류 · 활동 장소 · 확인 기관을 직접 적음 (이력서에 표시)"""
+
+    approve: bool
+    reason: str = Field("", max_length=500)
+    work: str = Field("", max_length=200)
+    place: str = Field("", max_length=255)
+    org: str = Field("", max_length=200)
+
+
+class NoticeOut(Camel):
+    id: str
+    title: str
+    body: str
+    date: _Date
+    pinned: bool
+
+
+class NoticeIn(Camel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field("", max_length=5000)
+    date: _Date
+    pinned: bool = False
+
+
+FaqCategory = Literal["청년", "기관", "사회적 가치", "기타"]
+
+
+class FaqOut(Camel):
+    id: str
+    category: FaqCategory
+    q: str
+    a: str
+    sort_order: int = 0
+
+
+class FaqIn(Camel):
+    category: FaqCategory
+    q: str = Field(min_length=1, max_length=300)
+    a: str = Field("", max_length=3000)
+    sort_order: int = Field(0, ge=0, le=9999)
+
+
+class AdminYouthIn(Camel):
+    """관리자가 청년 회원 정보 수정 (new_password 를 보내면 비밀번호도 바꿈)"""
+
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(pattern=EMAIL, max_length=255)
+    school: str = Field("", max_length=200)
+    target_field: str = Field("", max_length=50)
+    new_password: str = Field("", max_length=128)
+
+
+class AdminMemberIn(Camel):
+    """관리자가 기관 직원 정보 수정"""
+
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(pattern=EMAIL, max_length=255)
+    phone: str = Field("", max_length=20)
+    department: str = Field("", max_length=100)
+    position: str = Field("", max_length=100)
+    role: Literal["OWNER", "MANAGER"] = "MANAGER"
+    new_password: str = Field("", max_length=128)
+
+
+class UserStatusIn(Camel):
+    status: Literal["ACTIVE", "SUSPENDED"]

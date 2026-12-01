@@ -147,8 +147,9 @@ function Overview() {
           </tr>
         </thead>
         <tbody>
-          <tr><td><strong>Green청년</strong></td><td>개인(청년) 회원</td><td>서비스 소개 · 봉사활동 찾기 · 봉사 이력서 · 고객지원</td></tr>
-          <tr><td><strong>Green기관</strong></td><td>기관 담당자</td><td>기관 대시보드 · 활동 관리 · ESG 경영 보고서 · 고객지원 (기관 로그인 후)</td></tr>
+          <tr><td><strong>Green청년</strong></td><td>개인(청년) 회원</td><td>서비스 소개 · 봉사활동 찾기 · 봉사 이력서</td></tr>
+          <tr><td><strong>Green기관</strong></td><td>기관 담당자</td><td>기관 대시보드 · 활동 관리 · ESG 경영 보고서 (기관 로그인 후)</td></tr>
+          <tr><td><strong>공통</strong></td><td>모든 회원</td><td>고객지원(맨 위 로그인 옆) · 마이페이지(회원정보·비밀번호 변경·탈퇴)</td></tr>
         </tbody>
       </table>
     </div>
@@ -180,11 +181,11 @@ function Sroi() {
             <tbody>
               <tr><td>기본</td><td className="num">1.0</td></tr>
               <tr><td>직무 난이도 (아동·노인·환자 등을 직접 지원하는 활동)</td><td className="num">+0.2</td></tr>
-              <tr><td>모집 부족 (인력이 부족한 기관)</td><td className="num text-muted">기준 확정 전</td></tr>
-              <tr><td>취약 지역</td><td className="num text-muted">기준 확정 전</td></tr>
+              <tr><td>모집 부족 (봉사자 모집이 꾸준히 정원에 못 미치는 기관·활동)</td><td className="num">+0.2</td></tr>
+              <tr><td>취약 지역 (복지 자원이 부족한 지역의 활동)</td><td className="num">+0.1</td></tr>
             </tbody>
           </table>
-          <p className="mt-3 text-[13px] text-muted">조건을 더하되 1.0 ~ 1.5 범위로 제한합니다. 직무 난이도는 공고 내용으로 자동 분류한 ‘후보’를 운영자가 확인한 뒤 적용합니다.</p>
+          <p className="mt-3 text-[13px] text-muted">조건을 더하되 1.0 ~ 1.5 범위로 제한합니다. 기관이 공고를 등록할 때 가산 항목을 사유와 함께 신청하고, GreenStep 관리자가 공고를 승인할 때 확정합니다.</p>
         </div>
       </div>
 
@@ -215,7 +216,7 @@ function Sroi() {
 function Guide() {
   const steps = [
     ['01', '활동 찾고 신청하기', '봉사활동 찾기에서 분야·지역으로 활동을 고르고 신청합니다. 1365 공고는 1365 자원봉사포털 원문에서 신청합니다.', '신청'],
-    ['02', '봉사활동 참여하기', '신청한 활동에 참여합니다. 1365 공고 활동은 1365 활동확인서를 「활동 기록 제출」로 올립니다.', '참여'],
+    ['02', '봉사활동 참여하기', '신청한 활동에 참여합니다. 1365 공고 활동은 1365 활동확인서를 「활동 기록 제출」로 올리면 GreenStep 관리자가 확인합니다.', '참여'],
     ['03', '기관 확인·승인', '주최 기관이 청년의 활동일·시간을 확인하고 승인하거나 사유와 함께 반려합니다. 이때 단가와 가중치가 고정됩니다.', '승인 / 반려'],
     ['04', '가치와 이력으로 남기기', '승인된 기록은 바로 봉사 이력서, 기관 집계, ESG 경영 보고서에 반영됩니다.', '반영'],
   ];
@@ -240,7 +241,7 @@ function Guide() {
             <li>회원가입 후 「봉사활동 찾기」에서 활동 신청</li>
             <li>신청한 활동에 참여 → 기관이 활동을 확인·승인</li>
             <li>기관 승인 결과는 「나의 활동 기록」에서 확인</li>
-            <li>「이력서 발급」에서 대표 활동 3개를 고르고 발급 → PDF 저장</li>
+            <li>「이력서 발급」에서 대표 활동 3개를 고르고 결제(3,000원) 후 발급 → PDF 저장</li>
           </ol>
           <div className="mt-5 flex gap-2">
             <Link className="button primary small" to="/signup">청년 회원가입</Link>
@@ -250,10 +251,11 @@ function Guide() {
         <div className="panel">
           <div className="panel-title"><h2>기관 회원</h2></div>
           <ol className="flex list-decimal flex-col gap-1 pl-5 text-body">
-            <li>발급받은 기관 코드 키로 회원가입 → 운영자 심사</li>
-            <li>「활동 관리」에서 봉사 공고 등록</li>
+            <li>GreenStep에 기관 등록 문의 → 관리자가 기관 정보를 등록하고 기관 코드 키 발급</li>
+            <li>직원은 기관 코드 키와 본인 정보로 회원가입 (같은 기관은 같은 키)</li>
+            <li>「활동 관리」에서 공고 등록(가산 항목 신청) → 관리자 승인 후 게시</li>
             <li>「기관 대시보드 → 신청자 봉사 활동 확인」에서 활동일·시간을 적고 승인 / 반려</li>
-            <li>「ESG 경영 보고서」에서 디자인을 골라 작성 · 발행</li>
+            <li>「ESG 경영 보고서」에서 디자인을 골라 작성 → 결제(10,000원) → 발행 (발행 후 무료 수정 3회)</li>
           </ol>
           <div className="mt-5 flex gap-2">
             <Link className="button primary small" to="/org/signup">기관 회원가입</Link>

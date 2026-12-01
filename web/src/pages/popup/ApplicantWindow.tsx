@@ -14,6 +14,7 @@ import { CATEGORY_META, hoursBetween } from '../../lib/sroi';
  * 기관 대시보드 「신청자 활동 확인」 — 새 창(/popup/org/applicant/:applicationId).
  * 기관 담당자가 신청한 청년의 활동일·시간을 적고 승인(바로 봉사 이력서·집계 반영) 또는 반려(사유 필수).
  * 처리하면 연 창(기관 대시보드)에 알려 목록을 새로고침하고 이 창은 닫습니다.
+ * 관리자는 /popup/admin/applicant/:orgId/:applicationId 로 같은 화면을 열어 기관 대신 처리합니다.
  */
 const addHours = (hhmm: string, h: number) => {
   const [hh, mm] = hhmm.split(':').map(Number);
@@ -21,9 +22,9 @@ const addHours = (hhmm: string, h: number) => {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 };
 
-function Body({ id }: { id: string }) {
+function Body({ id, orgId }: { id: string; orgId?: string }) {
   const notify = useToast();
-  const list = useAsync(() => api.org.applicants(), [id]);
+  const list = useAsync(() => (orgId ? api.admin.orgApplicants(orgId) : api.org.applicants()), [id, orgId]);
   const [form, setForm] = useState<{ date: string; startTime: string; endTime: string; reason: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -48,9 +49,11 @@ function Body({ id }: { id: string }) {
     }
     setBusy(true);
     try {
-      await api.org.recordForApplicant(ap.applicationId, { date: f.date, startTime: f.startTime, endTime: f.endTime, approve, reason: f.reason });
+      const input = { date: f.date, startTime: f.startTime, endTime: f.endTime, approve, reason: f.reason };
+      if (orgId) await api.admin.recordForApplicant(ap.applicationId, input);
+      else await api.org.recordForApplicant(ap.applicationId, input);
       notifyOpener({ type: 'greenstep:recorded', approved: approve });
-      closePopup('/org');
+      closePopup(orgId ? `/admin/orgs/${orgId}` : '/org');
     } catch (err) {
       notify(errorMessage(err));
       setBusy(false);
@@ -107,9 +110,9 @@ function Body({ id }: { id: string }) {
 }
 
 export default function ApplicantWindow() {
-  const { id = '' } = useParams();
+  const { id = '', orgId } = useParams();
   const { session, ready } = useAuth();
-  const ok = ready && session?.role === 'ORG';
+  const ok = ready && (orgId ? session?.role === 'ADMIN' : session?.role === 'ORG');
   return (
     <PopupShell
       title="신청자 봉사 활동 확인"
@@ -125,7 +128,7 @@ export default function ApplicantWindow() {
         </>
       }
     >
-      {!ready ? <Loading /> : ok ? <Body id={id} /> : <ErrorBox message="기관 회원으로 로그인한 창에서 다시 열어 주세요." />}
+      {!ready ? <Loading /> : ok ? <Body id={id} orgId={orgId} /> : <ErrorBox message={orgId ? '관리자로 로그인한 창에서 다시 열어 주세요.' : '기관 회원으로 로그인한 창에서 다시 열어 주세요.'} />}
     </PopupShell>
   );
 }
