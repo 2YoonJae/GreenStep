@@ -2,6 +2,7 @@
 
 흐름: 작성 시작(DRAFT · 워터마크 미리보기) → 결제(PAID, 10,000원 목업 결제 · 실결제 없음) → 발행(PUBLISHED)
 - 집계는 자기 기관 공고의 기관 승인(APPROVED) 기록만, 봉사자 개인정보 없이 인원수만
+- 기관이 신청자 활동을 승인하면 발행 전 보고서 집계에 바로 반영 (by_date = 활동·날짜별 「청년 봉사 활동 내역」)
 - 발행하면 그 시점 집계를 snapshot 으로 고정하고 확인번호(GS-연도-순번-코드) 부여 → /verify 조회
 - 발행 후 수정은 새 버전(새 확인번호). 한 번 결제로 발행 후 수정 3번까지 무료(결제 완료 상태로 복사),
   3번을 넘기면 새 버전은 작성 중(DRAFT)으로 시작해 다시 결제 (esg_reports.revision 0~3)
@@ -49,6 +50,7 @@ def build_snapshot(db: Session, org: m.Organization, year: int) -> s.ReportSnaps
 
     monthly = [dict(month=i + 1, value=0.0, minutes=0, records=0, youth=set()) for i in range(12)]
     acts: dict[uuid.UUID, dict] = {}
+    days: dict[tuple, dict] = {}  # (활동일, 공고) → 활동·날짜별 내역
     total_value = 0.0
     total_minutes = weighted_minutes = 0
     youth: set[uuid.UUID] = set()
@@ -74,6 +76,11 @@ def build_snapshot(db: Session, org: m.Organization, year: int) -> s.ReportSnaps
         g["youth"].add(p.user_id)
         g["records"] += 1
         g["weight"] = max(g["weight"], weight)
+        day = days.setdefault((kst(p.started_at).date(), p.activity_id), dict(title=a.title, category=a.category, value=0.0, minutes=0, youth=set(), records=0))
+        day["value"] += value
+        day["minutes"] += mins
+        day["youth"].add(p.user_id)
+        day["records"] += 1
 
     approved_n = len(approved)
     rejected_n = sum(1 for p in rows if p.status == "REJECTED")
@@ -100,6 +107,13 @@ def build_snapshot(db: Session, org: m.Organization, year: int) -> s.ReportSnaps
             for mo in monthly
         ],
         by_activity=by_activity,
+        by_date=[
+            s.DailyStatOut(
+                date=day, activity_id=str(aid), title=g["title"], category=g["category"], youth=len(g["youth"]),
+                records=g["records"], hours=g["minutes"] / 60, value=g["value"],
+            )
+            for (day, aid), g in sorted(days.items(), key=lambda kv: (kv[0][0], kv[1]["title"]))
+        ],
         generated_at=datetime.now(timezone.utc),
     )
 

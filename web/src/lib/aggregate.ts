@@ -1,4 +1,4 @@
-import type { ActivityStat, MonthlyStat, Organization, Participation, ReportSnapshot } from '../data/types';
+import type { ActivityStat, DailyStat, MonthlyStat, Organization, Participation, ReportSnapshot } from '../data/types';
 
 /** APPROVED 기록만 이력서 · KPI · 보고서에 집계한다 */
 export const approvedOnly = (list: Participation[]) => list.filter((p) => p.status === 'APPROVED');
@@ -54,6 +54,23 @@ export function byActivity(list: Participation[]): ActivityStat[] {
     .sort((a, b) => b.value - a.value);
 }
 
+/** 활동 · 활동일별 승인 기록 (보고서 「청년 봉사 활동 내역」, 서버 build_snapshot by_date 와 같은 규칙) — 날짜순, 같은 날은 활동명 순 */
+export function byDate(list: Participation[]): DailyStat[] {
+  const map = new Map<string, DailyStat & { ids: Set<string> }>();
+  approvedOnly(list).forEach((p) => {
+    const key = `${p.date}|${p.activityId ?? p.activityTitle}`;
+    const row = map.get(key) ?? { date: p.date, activityId: p.activityId, title: p.activityTitle, category: p.category, youth: 0, records: 0, hours: 0, value: 0, ids: new Set<string>() };
+    row.value += p.valueKrw;
+    row.hours += p.hours;
+    row.records += 1;
+    row.ids.add(p.userId);
+    map.set(key, row);
+  });
+  return [...map.values()]
+    .map(({ ids, ...r }) => ({ ...r, youth: ids.size }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+}
+
 /** 기관 연간 집계 스냅샷 (봉사자 개인정보 없이 인원수만). 서버 routers/reports.py build_snapshot 과 같은 규칙 */
 export function buildSnapshot(org: Pick<Organization, 'id' | 'name'> & Partial<Pick<Organization, 'organizationType'>>, all: Participation[], year: number): ReportSnapshot {
   const list = all.filter((p) => p.orgId === org.id && Number(p.date.slice(0, 4)) === year);
@@ -77,6 +94,7 @@ export function buildSnapshot(org: Pick<Organization, 'id' | 'name'> & Partial<P
     weightedShare: hours ? weighted / hours : 0,
     monthly: monthly(list, year),
     byActivity: acts,
+    byDate: byDate(list),
     generatedAt: new Date().toISOString(),
   };
 }

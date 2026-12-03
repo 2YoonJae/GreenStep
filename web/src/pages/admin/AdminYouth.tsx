@@ -253,7 +253,7 @@ function Detail({ id }: { id: string }) {
                 <li key={a.id} className="flex justify-between gap-3">
                   <Link className="hover:text-hover hover:underline" to={`/activities/${a.activityId}`}>{a.activity.title}</Link>
                   <span className="whitespace-nowrap text-muted">
-                    {period(a.activity.activityStartDate, a.activity.activityEndDate)} · {a.status === 'APPLIED' ? '신청' : '취소'}
+                    {a.dates?.length ? `${a.dates.map((x) => x.date.slice(5).replace('-', '.')).join(' · ')} (${a.dates.length}일)` : period(a.activity.activityStartDate, a.activity.activityEndDate)} · {a.status === 'APPLIED' ? '신청' : '취소'}
                   </span>
                 </li>
               ))}

@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 from app import models as m
 from app import schemas as s
 from app.db import get_db
-from app.deps import activity_out, parse_uuid
+from app.deps import activity_out, dates_out, parse_uuid
 from app.domain import CATEGORY_RATE, REGION_CODE, near_rank
+from app.records import kst
 from app.security import Principal, optional_principal
 
 router = APIRouter()
@@ -107,16 +108,21 @@ def get_activity(activity_id: str, p: Principal | None = Depends(optional_princi
         a.details.view_count += 1
         db.commit()
         db.refresh(a)
-    applied = False
+    applied, dates, recorded = False, [], []
     if p and p.role == "YOUTH":
-        applied = bool(
-            db.scalar(
-                select(func.count()).select_from(m.Application).where(
-                    m.Application.activity_id == a.activity_id, m.Application.user_id == p.user_id, m.Application.status == "APPLIED"
-                )
+        app = db.scalars(
+            select(m.Application).where(
+                m.Application.activity_id == a.activity_id, m.Application.user_id == p.user_id, m.Application.status.in_(("APPLIED", "APPROVED"))
             )
-        )
-    return activity_out(a, s.ActivityDetailOut, applied=applied)
+        ).first()
+        if app is not None:
+            applied = True
+            dates = dates_out(app)
+            recorded = sorted({
+                kst(r.started_at).date()
+                for r in db.scalars(select(m.Participation).where(m.Participation.application_id == app.application_id, m.Participation.status != "DRAFT"))
+            })
+    return activity_out(a, s.ActivityDetailOut, applied=applied, applied_dates=dates, recorded_dates=recorded)
 
 
 @router.get("/stats", response_model=s.PlatformStatsOut)

@@ -1,4 +1,4 @@
-import { ORG_TYPE_LABEL, type ActivityStat, type Category, type CsrReport, type MonthlyStat, type ReportSnapshot } from '../data/types';
+import { ORG_TYPE_LABEL, type ActivityStat, type Category, type CsrReport, type DailyStat, type MonthlyStat, type ReportSnapshot } from '../data/types';
 import { CATEGORIES, CATEGORY_META } from './sroi';
 import { fillPlaceholders } from './placeholders';
 import { dateDot, num } from './format';
@@ -51,6 +51,7 @@ export interface ReportView {
   months: MonthlyStat[]; // 1월 ~ 집계 마지막 달
   peakMonth: number;
   byActivity: ActivityStat[];
+  byDate: DailyStat[]; // 4면~ 청년 봉사 활동 내역 (활동·날짜별, 예전 발행본은 빈 목록)
   byCategory: CategoryShare[]; // 사회적 가치 비중 순, 0 제외
   categoryText: string; // 돌봄·보육 · 보건·의료
   headline: string;
@@ -127,6 +128,7 @@ export function buildReportView(report: CsrReport, snap: ReportSnapshot): Report
     months,
     peakMonth: peak.month,
     byActivity: snap.byActivity,
+    byDate: snap.byDate ?? [],
     byCategory,
     categoryText: byCategory.map((c) => c.label).join(' · ') || '—',
     headline: sec.headline?.trim() || DEFAULT_HEADLINE,

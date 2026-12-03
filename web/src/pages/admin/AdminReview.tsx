@@ -31,7 +31,7 @@ function useReviewed(target: 'activity' | 'record', reload: () => void) {
 
 type ATab = ActivityStatus | '';
 const A_TABS: [ATab, string][] = [
-  ['PENDING', '승인 대기'],
+  ['PENDING', '승인 대기 · 가중치 재확인'],
   ['RECRUITING', '모집 중'],
   ['REJECTED', '반려'],
   ['', '전체'],
@@ -72,20 +72,23 @@ function Activities() {
           <tbody>
             {list.data.map((a) => (
               <tr key={a.id}>
-                <td><ActivityStatusBadge status={a.status} /></td>
+                <td>
+                  <ActivityStatusBadge status={a.status} />
+                  {a.status === 'RECRUITING' && a.weightStatus === 'CANDIDATE' && <p className="mt-1"><span className="st st-warn">가중치 재확인</span></p>}
+                </td>
                 <td>
                   <p className="font-bold">{a.title}</p>
                   <p className="text-[13px] text-muted">{a.orgName} · {CATEGORY_META[a.category].label} · 요청 {dateDot(a.updatedAt)}</p>
-                  {a.status === 'REJECTED' && a.reviewReason && <p className="text-[13px] text-danger">반려 사유: {a.reviewReason}</p>}
+                  {a.reviewReason && (a.status === 'REJECTED' || a.status === 'RECRUITING') && <p className="text-[13px] text-danger">반려 사유: {a.reviewReason}</p>}
                 </td>
                 <td className="whitespace-nowrap">{period(a.activityStartDate, a.activityEndDate)}</td>
                 <td className="text-[14px]">
                   {weightFlagText(a.weightFlags)}
-                  {a.status === 'PENDING' && <p className="text-[12px] text-muted">신청 시 {weightOf(a.weightFlags).toFixed(1)}</p>}
+                  {(a.status === 'PENDING' || a.weightStatus === 'CANDIDATE') && <p className="text-[12px] text-muted">신청 시 {weightOf(a.weightFlags).toFixed(1)}</p>}
                 </td>
                 <td><WeightBadge status={a.weightStatus} weight={a.weight} /></td>
                 <td className="num">
-                  {a.status === 'PENDING' ? (
+                  {a.status === 'PENDING' || (a.status === 'RECRUITING' && a.weightStatus === 'CANDIDATE') ? (
                     <button className="button small primary" onClick={() => open(a.id)}>검토</button>
                   ) : (
                     <Link className="button small" to={`/activities/${a.id}`}>보기</Link>
@@ -99,6 +102,7 @@ function Activities() {
       <p className="activity-note">
         <Icon name="info" small />
         기관이 게시를 요청한 공고는 여기서 승인해야 공개됩니다. 승인할 때 기관이 신청한 가산 항목을 확인해 최종 가중치를 확정합니다(최대 1.5). 반려하면 사유가 기관에 표시됩니다.
+        모집 중인 공고의 가산 항목을 기관이 바꾸면 「가중치 재확인」으로 다시 올라옵니다(확인 전까지 1.0 적용).
       </p>
     </>
   );

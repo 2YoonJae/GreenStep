@@ -98,8 +98,16 @@ type A = Partial<Activity> & {
   hoursPerSession: number;
   appliedCount?: number;
   source?: ActivitySource;
+  /** 하루 활동 시작 시각 (GreenStep 공고, 기본 10:00) — 종료 = 시작 + 회당 시간 */
+  dailyStart?: string;
 };
-const act = ({ orgId, region, district, startDate, endDate, deadline, appliedCount, source, ...a }: A): Activity => ({
+const plusHours = (hhmm: string, h: number) => {
+  const t = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) + Math.round(h * 60);
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+};
+const act = ({ orgId, region, district, startDate, endDate, deadline, appliedCount, source, dailyStart, ...a }: A): Activity => ({
+  dailyStartTime: source === '1365' ? null : (dailyStart ?? '10:00'),
+  dailyEndTime: source === '1365' ? null : plusHours(dailyStart ?? '10:00', a.hoursPerSession),
   organizationId: orgId,
   sourceType: source ?? 'GREENSTEP',
   externalActivityId: source === '1365' ? `1365-${a.id}` : null,
@@ -178,7 +186,7 @@ export const seedActivities: Activity[] = [
   }),
   act({
     id: 'a7', orgId: 'o1', orgName: '성남 이웃돌봄복지관', title: '방과후 아동 1:1 돌봄 교실', category: 'care', region: '경기', district: '성남시',
-    startDate: '2026-12-02', endDate: '2027-01-27', deadline: '2026-12-12', hoursPerSession: 3, capacity: 8, appliedCount: 3, views: 233,
+    startDate: '2026-12-02', endDate: '2027-01-27', deadline: '2026-12-12', hoursPerSession: 3, capacity: 8, appliedCount: 3, views: 233, dailyStart: '15:00',
     summary: '맞벌이 가정 아동과 1:1로 숙제와 놀이를 함께합니다.', description: '평일 오후 3시~6시. 아동 한 명을 맡아 숙제 지도와 정서 지원을 합니다.',
     targetGroup: '초등 저학년 아동', tasks: '1:1 돌봄, 숙제 지도, 정서 지원',
     difficultyReason: '도움이 필요한 대상을 1:1로 직접 지원하는 활동으로 분류되었습니다.', ...confirmed,
@@ -309,8 +317,14 @@ many.push({
 export const seedParticipations: Participation[] = many;
 
 export const seedApplications: Application[] = [
-  { id: 'ap1', activityId: 'a1', userId: 'u1', status: 'APPLIED', createdAt: '2026-11-20T10:00:00.000Z' },
-  { id: 'ap2', activityId: 'a7', userId: 'u1', status: 'APPLIED', createdAt: '2026-11-21T10:00:00.000Z' },
+  {
+    id: 'ap1', activityId: 'a1', userId: 'u1', status: 'APPLIED', createdAt: '2026-11-20T10:00:00.000Z',
+    dates: [{ date: '2026-12-05', startTime: '10:00', endTime: '13:00' }, { date: '2026-12-12', startTime: '10:00', endTime: '13:00' }],
+  },
+  {
+    id: 'ap2', activityId: 'a7', userId: 'u1', status: 'APPLIED', createdAt: '2026-11-21T10:00:00.000Z',
+    dates: [{ date: '2026-12-02', startTime: '15:00', endTime: '18:00' }, { date: '2026-12-09', startTime: '15:00', endTime: '18:00' }, { date: '2026-12-16', startTime: '15:00', endTime: '18:00' }],
+  },
 ];
 
 /* ───────── 고객지원 ───────── */

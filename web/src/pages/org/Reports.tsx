@@ -13,6 +13,12 @@ import { downloadCsv } from '../../lib/csv';
 import { PLACEHOLDERS } from '../../lib/placeholders';
 import { DEFAULT_HEADLINE, DESIGNS } from '../../lib/report';
 import { dateDot, num, pct, won } from '../../lib/format';
+import { onPopupMessage } from '../../lib/popup';
+
+const dateTime = (iso: string) => {
+  const d = new Date(iso);
+  return `${dateDot(iso)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
 import { CATEGORY_META, PRICES, REPORT_FREE_REVISIONS } from '../../lib/sroi';
 import { PaymentCancelled, requestPayment } from '../../lib/payment';
 
@@ -186,6 +192,22 @@ function Body() {
   const [busy, setBusy] = useState(false);
   // 편집 중인 본문을 미리보기에 바로 반영 (저장은 입력칸을 벗어날 때)
   const [draft, setDraft] = useState<CsrReport | null>(null);
+  const [allDays, setAllDays] = useState(false);
+  // 기관이 다른 창(대시보드 · 신청자 확인 창)에서 활동을 승인하면 이 화면으로 돌아올 때 집계를 바로 다시 읽음
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === 'visible') summary.reload();
+    };
+    window.addEventListener('focus', again);
+    document.addEventListener('visibilitychange', again);
+    const off = onPopupMessage((msg) => msg.type === 'greenstep:recorded' && summary.reload());
+    return () => {
+      window.removeEventListener('focus', again);
+      document.removeEventListener('visibilitychange', again);
+      off();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [year]);
 
   const yearReports = (reports.data ?? []).filter((r) => r.year === year);
   const current = yearReports.find((r) => r.id === currentId) ?? yearReports.find((r) => r.status !== 'PUBLISHED') ?? yearReports[0] ?? null;
@@ -222,6 +244,12 @@ function Body() {
       ['월', '승인 기록(건)', '참여 청년(명)', '봉사 시간', '사회적 가치(원)'],
       s.monthly.map((m) => [`${m.month}월`, m.records, m.youth, m.hours, m.value]),
     );
+  const exportDaily = (s: ReportSnapshot) =>
+    downloadCsv(
+      `${s.orgName}_${s.year}_봉사활동내역.csv`,
+      ['활동일', '활동', '분야', '참여 청년(명)', '승인 기록(건)', '봉사 시간', '사회적 가치(원)'],
+      (s.byDate ?? []).map((d) => [d.date, d.title, CATEGORY_META[d.category].label, d.youth, d.records, d.hours, d.value]),
+    );
   const exportActivity = (s: ReportSnapshot) =>
     downloadCsv(
       `${s.orgName}_${s.year}_활동별성과.csv`,
@@ -249,6 +277,7 @@ function Body() {
           <div className="flex gap-2">
             <button className="button small" onClick={() => exportMonthly(s)}><Icon name="download" small />월별 집계 CSV</button>
             <button className="button small" onClick={() => exportActivity(s)} disabled={s.byActivity.length === 0}><Icon name="download" small />활동별 성과 CSV</button>
+            <button className="button small" onClick={() => exportDaily(s)} disabled={!s.byDate?.length}><Icon name="download" small />봉사 활동 내역 CSV</button>
           </div>
         )}
       </div>
@@ -271,6 +300,52 @@ function Body() {
               <small>{year}년 · 승인 기록 기준 실시간 집계</small>
             </div>
             <BarChart data={s.monthly.map((m) => ({ label: `${m.month}월`, value: m.value }))} format={(v) => `${Math.round(v / 1000) / 10}만`} />
+          </section>
+          <section className="panel">
+            <div className="panel-title">
+              <h2>청년 봉사 활동 내역</h2>
+              <small>기관이 승인한 기록 · 활동일별 · {dateTime(s.generatedAt)} 기준 · 승인하면 바로 반영 (보고서 4면)</small>
+            </div>
+            {!s.byDate?.length ? (
+              <Empty title={`${year}년에 승인한 봉사 기록이 없습니다`}>
+                <p>기관 대시보드 「신청자 봉사 활동 확인」에서 청년의 활동을 승인하면 여기와 보고서에 바로 들어갑니다.</p>
+              </Empty>
+            ) : (
+              <>
+                <table className="table" style={{ marginTop: 0 }}>
+                  <thead>
+                    <tr>
+                      <th>활동일</th>
+                      <th>활동</th>
+                      <th className="num">참여 청년</th>
+                      <th className="num">승인 기록</th>
+                      <th className="num">봉사 시간</th>
+                      <th className="num">사회적 가치</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...s.byDate].reverse().slice(0, allDays ? undefined : 10).map((d) => (
+                      <tr key={`${d.date}-${d.activityId ?? d.title}`}>
+                        <td className="whitespace-nowrap">{dateDot(d.date)}</td>
+                        <td>
+                          <span className="st st-blue mr-2">{CATEGORY_META[d.category].label}</span>
+                          {d.title}
+                        </td>
+                        <td className="num">{d.youth}명</td>
+                        <td className="num">{d.records}건</td>
+                        <td className="num">{num(d.hours)}시간</td>
+                        <td className="num font-bold">{won(d.value)}원</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {s.byDate.length > 10 && (
+                  <button className="button small mt-3" onClick={() => setAllDays(!allDays)}>
+                    {allDays ? '최근 10건만 보기' : `전체 ${s.byDate.length}건 보기`}
+                  </button>
+                )}
+              </>
+            )}
           </section>
         </div>
       )}
@@ -322,6 +397,11 @@ function Body() {
                   </p>
                 )}
                 {current.publishedAt && <p className="text-muted">발행 {dateDot(current.publishedAt)} · 집계 스냅샷 고정</p>}
+                {current.status === 'PUBLISHED' && current.snapshot && s && (s.approvedCount !== current.snapshot.approvedCount || Math.round(s.totalValue) !== Math.round(current.snapshot.totalValue)) && (
+                  <p className="mt-2 rounded-md bg-white p-2 text-[13px] text-body">
+                    발행 뒤 승인 기록이 바뀌었습니다 (발행본 {current.snapshot.approvedCount}건 → 현재 {s.approvedCount}건). 「수정하기」로 새 버전을 만들면 최신 봉사 기록이 반영됩니다.
+                  </p>
+                )}
                 {current.status === 'DRAFT' && (
                   <p className="mt-1 text-muted">
                     워터마크가 있는 미리보기입니다. {won(PRICES.report)}원을 결제하면 발행할 수 있고, 발행 후 {REPORT_FREE_REVISIONS}번까지 무료로 수정할 수 있습니다.

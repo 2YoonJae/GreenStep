@@ -93,7 +93,7 @@ function Body() {
               <tr>
                 <th>활동</th>
                 <th>기관</th>
-                <th>일정</th>
+                <th>신청 날짜</th>
                 <th>상태</th>
                 <th className="num">관리</th>
               </tr>
@@ -107,10 +107,20 @@ function Body() {
                   <tr key={ap.id}>
                     <td><Link className="font-bold hover:text-hover hover:underline" to={`/activities/${a.id}`}>{a.title}</Link></td>
                     <td>{a.orgName}</td>
-                    <td>{period(a.activityStartDate, a.activityEndDate)}</td>
+                    <td className="text-[14px]">
+                      {ap.dates?.length ? (
+                        <>
+                          {ap.dates.map((x) => x.date.slice(5).replace('-', '.')).join(' · ')}
+                          <p className="text-[12px] text-muted">{ap.dates.length}일 · {ap.dates[0].startTime} ~ {ap.dates[0].endTime}</p>
+                        </>
+                      ) : (
+                        period(a.activityStartDate, a.activityEndDate)
+                      )}
+                    </td>
                     <td>{ended ? <span className="st st-gray">활동 종료</span> : started ? <span className="st st-green">활동 중</span> : <span className="st st-blue">시작 D-{daysUntil(a.activityStartDate)}</span>}</td>
                     <td className="num">
                       <div className="flex justify-end gap-2">
+                        {!ended && a.status === 'RECRUITING' && <Link className="button small" to={`/activities/${a.id}`}>날짜 변경</Link>}
                         {!started && <button className="button small" onClick={() => cancel(a.id)}>신청 취소</button>}
                       </div>
                     </td>

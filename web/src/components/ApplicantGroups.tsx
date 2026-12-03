@@ -4,6 +4,14 @@ import { Empty } from './ui';
 import { CATEGORY_META } from '../lib/sroi';
 import { dateDot, num } from '../lib/format';
 
+/** 신청한 날짜 요약 — "12.05 · 12.12 외 3일" */
+function appliedText(a: OrgApplicant) {
+  const ds = a.days.filter((d) => d.applied).map((d) => d.date.slice(5).replace('-', '.'));
+  if (ds.length === 0) return <span className="text-muted">날짜 없음</span>;
+  return `${ds.slice(0, 3).join(' · ')}${ds.length > 3 ? ` 외 ${ds.length - 3}일` : ''} (${ds.length}일)`;
+}
+const waiting = (a: OrgApplicant) => a.days.filter((d) => d.applied && d.status === null).length;
+
 interface Group {
   activityId: string;
   title: string;
@@ -73,7 +81,8 @@ export function ApplicantGroups({ rows, onOpen }: { rows: OrgApplicant[]; onOpen
                   {g.title}
                 </p>
                 <p className="mt-1 text-[13px] text-muted">
-                  활동 기간 {g.start ? dateDot(g.start) : '—'} ~ {g.end ? dateDot(g.end) : '—'} · 회당 {first.hoursPerSession}시간
+                  활동 기간 {g.start ? dateDot(g.start) : '—'} ~ {g.end ? dateDot(g.end) : '—'}
+                  {first.dailyStartTime && ` · 매일 ${first.dailyStartTime} ~ ${first.dailyEndTime}`} · 회당 {first.hoursPerSession}시간
                 </p>
               </div>
               <p className="text-[14px] text-muted">
@@ -84,7 +93,7 @@ export function ApplicantGroups({ rows, onOpen }: { rows: OrgApplicant[]; onOpen
               <thead>
                 <tr>
                   <th>청년</th>
-                  <th>신청일</th>
+                  <th>신청 날짜</th>
                   <th className="num">확인 현황</th>
                   <th>마지막 활동일</th>
                   <th className="num">처리</th>
@@ -94,10 +103,17 @@ export function ApplicantGroups({ rows, onOpen }: { rows: OrgApplicant[]; onOpen
                 {g.rows.map((a) => (
                   <tr key={a.applicationId}>
                     <td className="font-bold">{a.userName}</td>
-                    <td className="whitespace-nowrap">{dateDot(a.appliedAt)}</td>
+                    <td className="text-[14px]">
+                      {appliedText(a)}
+                      <p className="text-[12px] text-muted">신청 {dateDot(a.appliedAt)}</p>
+                    </td>
                     <td className="num whitespace-nowrap">
                       승인 {a.approvedCount}회 · {num(a.approvedHours)}시간
-                      {a.rejectedCount > 0 && <p className="text-[12px] text-muted">반려 {a.rejectedCount}회</p>}
+                      {(a.rejectedCount > 0 || waiting(a) > 0) && (
+                        <p className="text-[12px] text-muted">
+                          {[a.rejectedCount > 0 && `반려 ${a.rejectedCount}회`, waiting(a) > 0 && `미확인 ${waiting(a)}일`].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
                     </td>
                     <td className="whitespace-nowrap">{a.lastDate ? dateDot(a.lastDate) : '—'}</td>
                     <td className="num">

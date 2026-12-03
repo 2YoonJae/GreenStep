@@ -122,6 +122,8 @@ class ActivityOut(Camel):
     # activity_details
     summary: str
     hours_per_session: float
+    daily_start_time: str | None = None  # 하루 활동 시간 (0015) — 1365 공고는 None
+    daily_end_time: str | None = None
     target_group: str
     tasks: str
     difficulty_reason: str | None
@@ -135,8 +137,18 @@ class ActivityOut(Camel):
     reviewed_at: datetime | None = None
 
 
+class ApplicationDateOut(Camel):
+    """신청한 참여 날짜 하나 (application_dates)"""
+
+    date: _Date
+    start_time: str
+    end_time: str
+
+
 class ActivityDetailOut(ActivityOut):
     applied: bool = False
+    applied_dates: list[ApplicationDateOut] = []  # 로그인한 청년이 신청한 날짜
+    recorded_dates: list[_Date] = []  # 그중 기관이 이미 확인(승인·반려)한 날짜 — 빼거나 바꿀 수 없음
 
 
 class PageOut(Camel, Generic[T]):
@@ -171,6 +183,7 @@ class ApplicationViewOut(Camel):
     status: Literal["APPLIED", "CANCELLED"]
     created_at: datetime
     activity: ActivityOut
+    dates: list[ApplicationDateOut] = []
 
 
 class CertificateOut(Camel):
@@ -347,7 +360,21 @@ class ReportSnapshotOut(Camel):
     weighted_share: float = 0  # 가중치(>1.0) 적용 기록의 시간 비중 0~1
     monthly: list[MonthlyStatOut]
     by_activity: list[ActivityStatOut]
+    by_date: list["DailyStatOut"] = []  # 활동·날짜별 승인 기록 (예전 발행본에는 없음)
     generated_at: datetime
+
+
+class DailyStatOut(Camel):
+    """보고서 「청년 봉사 활동 내역」 한 줄 — 활동 · 활동일별 승인 기록 묶음 (청년 이름 없이 인원수만)"""
+
+    date: _Date
+    activity_id: str | None
+    title: str
+    category: str
+    youth: int
+    records: int
+    hours: float
+    value: float
 
 
 class ReportSectionsOut(Camel):
@@ -538,7 +565,9 @@ class ActivityDetailsIn(Camel):
     """activity_details. 가산 항목(weight_flags)은 기관의 '신청' — 관리자가 공고 승인 때 확정 (weight·weight_status 는 서버가 정함)"""
 
     summary: str = Field("", max_length=80)
-    hours_per_session: float = Field(ge=0.5, le=12)
+    hours_per_session: float | None = Field(None, ge=0.5, le=12)  # 예전 클라이언트 — 하루 활동 시간이 있으면 그것으로 계산
+    daily_start_time: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")  # 하루 활동 시간 (기관이 정함)
+    daily_end_time: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     target_group: str = Field(min_length=1, max_length=100)
     tasks: str = Field(min_length=1, max_length=200)
     weight_flags: WeightFlagsIn = WeightFlagsIn()
@@ -586,6 +615,27 @@ class RejectIn(Camel):
     reason: str = Field(max_length=500)
 
 
+class ApplyIn(Camel):
+    """활동 신청 · 신청 날짜 변경 — 활동 기간 안에서 참여할 날짜 여러 개"""
+
+    dates: list[_Date] = Field(default_factory=list, max_length=366)
+
+
+class ApplicantDayOut(Camel):
+    """신청자 확인 창의 날짜 한 줄 — 신청한 날짜 + 그 날짜의 기록(있으면)"""
+
+    date: _Date
+    applied: bool  # 청년이 신청한 날짜 (False = 신청 날짜 밖에서 기관이 직접 남긴 기록)
+    start_time: str | None  # 신청한 시간대
+    end_time: str | None
+    participation_id: str | None = None
+    status: str | None = None  # 기록 상태 (APPROVED / REJECTED / PENDING), 없으면 미확인
+    record_start: str | None = None  # 기관이 확인한 실제 시간
+    record_end: str | None = None
+    hours: float = 0
+    reject_reason: str | None = None
+
+
 class OrgApplicantOut(Camel):
     """기관 화면 「신청자 활동 확인」 한 줄 — 자기 기관 GreenStep 공고의 유효한 신청"""
 
@@ -604,6 +654,9 @@ class OrgApplicantOut(Camel):
     rejected_count: int
     pending_count: int
     last_date: date | None  # 마지막 기록(반려 제외) 활동일
+    daily_start_time: str | None = None  # 공고의 하루 활동 시간
+    daily_end_time: str | None = None
+    days: list[ApplicantDayOut] = []  # 신청 날짜 + 기록 (날짜순)
 
 
 class OrgRecordIn(Camel):
@@ -614,6 +667,7 @@ class OrgRecordIn(Camel):
     end_time: str = Field(pattern=HHMM)
     approve: bool
     reason: str = Field("", max_length=500)
+    force: bool = False  # 임의 처리 — 아직 오지 않은 날짜도 승인·반려 (활동 기간 안)
 
 
 # ───────── 관리자 ─────────
@@ -782,3 +836,6 @@ class AdminMemberIn(Camel):
 
 class UserStatusIn(Camel):
     status: Literal["ACTIVE", "SUSPENDED"]
+
+
+ReportSnapshotOut.model_rebuild()

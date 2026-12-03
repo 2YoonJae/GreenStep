@@ -83,6 +83,17 @@ function ActivityPosting({ id }: { id: string }) {
   );
 }
 
+const isAdminWindow = () => window.location.pathname.startsWith('/popup/admin/');
+/** 연 창(기록 목록)에서 재제출 화면을 열고 이 창은 닫음 — 연 창이 없으면 이 창에서 이동 */
+function editInOpener(id: string) {
+  const url = `/me/records/new?edit=${id}`;
+  if (window.opener && !window.opener.closed) {
+    window.opener.location.assign(url);
+    window.opener.focus();
+    window.close();
+  } else window.location.assign(url);
+}
+
 function RecordView({ p }: { p: Participation }) {
   const [params] = useSearchParams();
   const reasonRef = useRef<HTMLDivElement>(null);
@@ -99,8 +110,11 @@ function RecordView({ p }: { p: Participation }) {
             <p className="mt-1 whitespace-pre-line">{p.rejectReason || '사유가 기록되지 않았습니다.'}</p>
             <p className="mt-2 text-[13px] text-muted">
               {ext ? 'GreenStep 관리자' : '기관 담당자'}가 {p.reviewedAt ? `${dateDot(p.reviewedAt)}에 ` : ''}반려했습니다. 반려된 기록은 봉사 이력서에 반영되지 않습니다.
-              {ext && ' 내용을 고쳐 새로 제출할 수 있습니다.'}
+              {ext && ' 입력했던 내용을 그대로 불러와 고친 뒤 다시 제출할 수 있습니다.'}
             </p>
+            {ext && !isAdminWindow() && (
+              <button type="button" className="button small mt-3" onClick={() => editInOpener(p.id)}>고쳐서 다시 제출</button>
+            )}
           </div>
         </div>
       )}

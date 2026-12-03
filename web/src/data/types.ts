@@ -190,7 +190,10 @@ export interface Activity {
   orgName: string;
   /* activity_details (확장) */
   summary: string;
-  hoursPerSession: number;
+  hoursPerSession: number; // 회당 활동 시간 = 하루 활동 시간(0.5시간 단위 내림)
+  /** 기관이 정한 하루 활동 시간 (예: 14:00 ~ 17:00) — 1365 공고는 null */
+  dailyStartTime: string | null;
+  dailyEndTime: string | null;
   /** 직무 난이도 판단 근거 */
   targetGroup: string; // 대상자
   tasks: string; // 수행 업무
@@ -208,7 +211,9 @@ export interface Activity {
 /** 공고 등록 입력 — activity_details 테이블에 들어갈 값. 가산 항목은 '신청'(관리자가 공고 승인 때 확정) */
 export interface ActivityDetailsInput {
   summary: string;
-  hoursPerSession: number;
+  hoursPerSession: number; // 하루 활동 시간으로 계산 (서버도 다시 계산)
+  dailyStartTime: string; // HH:MM
+  dailyEndTime: string;
   targetGroup: string;
   tasks: string;
   weightFlags: WeightFlags;
@@ -261,12 +266,21 @@ export interface ActivityQuery {
 
 export type ApplicationStatus = 'APPLIED' | 'CANCELLED';
 
+/** 신청한 참여 날짜 (application_dates) — 시간은 신청 시점 공고 하루 활동 시간 */
+export interface ApplicationDate {
+  date: ISODate;
+  startTime: string;
+  endTime: string;
+}
+
 export interface Application {
   id: ID;
   activityId: ID;
   userId: ID;
   status: ApplicationStatus;
   createdAt: ISODateTime;
+  /** 활동 기간 안에서 고른 참여 날짜 (날짜순). 0015 이전 신청은 빈 목록 */
+  dates: ApplicationDate[];
 }
 
 export interface ApplicationView extends Application {
@@ -290,6 +304,24 @@ export interface OrgApplicant {
   rejectedCount: number;
   pendingCount: number;
   lastDate: ISODate | null; // 마지막 기록(반려 제외) 활동일
+  dailyStartTime: string | null;
+  dailyEndTime: string | null;
+  /** 신청 날짜 + 날짜별 기록 (날짜순) */
+  days: ApplicantDay[];
+}
+
+/** 신청자 확인 창의 날짜 한 줄 */
+export interface ApplicantDay {
+  date: ISODate;
+  applied: boolean; // 청년이 신청한 날짜 (false = 신청 날짜 밖에서 기관이 직접 남긴 기록)
+  startTime: string | null; // 신청 시간대
+  endTime: string | null;
+  participationId: ID | null;
+  status: ParticipationStatus | null; // 기록 상태, null = 아직 확인 안 함
+  recordStart: string | null; // 기관이 확인한 실제 시간
+  recordEnd: string | null;
+  hours: number;
+  rejectReason: string | null;
 }
 
 /* ───────── 활동 기록 (participations) — 모든 결과의 원천 ───────── */
@@ -460,6 +492,18 @@ export interface MonthlyStat {
   youth: number;
 }
 
+/** 보고서 「청년 봉사 활동 내역」 한 줄 — 활동 · 활동일별 승인 기록 (청년 이름 없이 인원수만) */
+export interface DailyStat {
+  date: ISODate;
+  activityId: ID | null;
+  title: string;
+  category: Category;
+  youth: number;
+  records: number;
+  hours: number;
+  value: number;
+}
+
 export interface ActivityStat {
   activityId: ID | null;
   title: string;
@@ -488,6 +532,7 @@ export interface ReportSnapshot {
   weightedShare?: number; // 가중치(>1.0) 적용 기록의 시간 비중 0~1
   monthly: MonthlyStat[];
   byActivity: ActivityStat[];
+  byDate?: DailyStat[]; // 활동·날짜별 내역 (예전 발행본에는 없음)
   generatedAt: ISODateTime;
 }
 

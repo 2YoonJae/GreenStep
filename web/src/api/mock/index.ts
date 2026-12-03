@@ -51,8 +51,8 @@ function paginate<T>(rows: T[], page = 1, pageSize = 12): Page<T> {
 }
 
 /** GreenStep 공고 기록 생성 (청년 제출 · 기관/관리자 직접 확인 공통, 서버 records.py new_participation 과 같은 검사) — PENDING */
-function newParticipation(d: MockDb, a: Activity, user: User, date: string, startTime: string, endTime: string, note: string): Participation {
-  if (date > today()) fail(400, '미래 날짜의 기록은 만들 수 없습니다.');
+function newParticipation(d: MockDb, a: Activity, user: User, date: string, startTime: string, endTime: string, note: string, allowFuture = false, applicationId?: string): Participation {
+  if (date > today() && !allowFuture) fail(400, '미래 날짜의 기록은 만들 수 없습니다.');
   if (date < a.activityStartDate || date > a.activityEndDate) fail(400, `활동 기간(${a.activityStartDate} ~ ${a.activityEndDate}) 안의 날짜를 선택해 주세요.`);
   const hours = hoursBetween(startTime, endTime);
   if (hours <= 0 || hours > 12) fail(400, '활동 시간은 0.5~12시간이어야 합니다.');
@@ -65,8 +65,20 @@ function newParticipation(d: MockDb, a: Activity, user: User, date: string, star
     rateSnapshot: rate, weightSnapshot: a.weight, valueKrw: socialValue(hours, rate, a.weight), status: 'PENDING', note: note.trim(),
     certificateName: null, rejectReason: null, submittedAt: now(), reviewedAt: null,
   };
+  if (applicationId) (p as Participation & { applicationId?: string }).applicationId = applicationId;
   d.participations.push(p);
   return p;
+}
+
+const dot = (iso: string) => iso.replace(/-/g, '.');
+/** 신청 날짜 변경 때 뺄 수 없는 날짜 = 기관이 이미 확인한 날짜 (이 청년 · 이 공고의 기록) */
+const recordedDays = (d: MockDb, userId: string, activityId: string) =>
+  new Set(d.participations.filter((p) => p.userId === userId && p.activityId === activityId).map((p) => p.date));
+/** 공고 하루 활동 시간 (예전 공고는 10:00 + 회당 시간) */
+function slotOf(a: Activity): [string, string] {
+  if (a.dailyStartTime && a.dailyEndTime) return [a.dailyStartTime, a.dailyEndTime];
+  const mins = 10 * 60 + Math.round(a.hoursPerSession * 60);
+  return ['10:00', `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`];
 }
 
 /* ───────── 인증 · 권한 (서버 검사 흉내) ───────── */
@@ -153,7 +165,9 @@ function validateActivity(i: ActivityInput) {
   if (!i.activityStartDate || !i.activityEndDate || i.activityStartDate > i.activityEndDate) fail(400, '활동 기간을 확인해 주세요.');
   if (i.recruitEndDate > i.activityEndDate) fail(400, '모집 마감일은 활동 종료일 이전이어야 합니다.');
   if (!(i.capacity >= 1 && i.capacity <= 500)) fail(400, '모집 정원은 1~500명입니다.');
-  if (!(d.hoursPerSession >= 0.5 && d.hoursPerSession <= 12)) fail(400, '회당 활동 시간은 0.5~12시간입니다.');
+  if (!d.dailyStartTime || !d.dailyEndTime) fail(400, '하루 활동 시간(시작 · 종료)을 입력해 주세요.');
+  const slot = hoursBetween(d.dailyStartTime, d.dailyEndTime);
+  if (!(slot >= 0.5 && slot <= 12)) fail(400, '하루 활동 시간은 0.5~12시간이어야 합니다. 종료 시간이 시작 시간보다 늦은지 확인해 주세요.');
   if (!d.targetGroup.trim() || !d.tasks.trim()) fail(400, '대상자와 수행 업무를 입력해 주세요.');
   const f = d.weightFlags;
   if ((f.difficulty || f.shortage || f.vulnerable) && !d.weightNote.trim()) fail(400, '가산 항목을 신청하려면 신청 사유를 입력해 주세요.');
@@ -162,7 +176,7 @@ function validateActivity(i: ActivityInput) {
 /** 게시(RECRUITING) 요청은 이미 승인된 공고가 아니면 관리자 승인 대기(PENDING) */
 const requested = (current: Activity['status'] | null, wanted: Activity['status']) => (wanted === 'RECRUITING' && current !== 'RECRUITING' ? 'PENDING' : wanted);
 
-/** activities 컬럼 + activity_details 컬럼을 한 행으로. 가산 항목은 '신청'만 (모집 중 공고는 바꾸지 않음) */
+/** activities 컬럼 + activity_details 컬럼을 한 행으로. 가산 항목은 '신청' — 모집 중 공고도 바꿀 수 있고, 바꾸면 관리자가 다시 확정하기 전까지 1.0 (서버 org.py _apply) */
 function applyInput(a: Activity, i: ActivityInput, status: Activity['status']) {
   const approved = a.status === 'RECRUITING';
   const { details, status: _ignored, ...rest } = i;
@@ -171,22 +185,28 @@ function applyInput(a: Activity, i: ActivityInput, status: Activity['status']) {
     title: i.title.trim(),
     regionName: i.regionName.trim(),
     summary: details.summary.trim(),
-    hoursPerSession: details.hoursPerSession,
+    dailyStartTime: details.dailyStartTime,
+    dailyEndTime: details.dailyEndTime,
+    hoursPerSession: hoursBetween(details.dailyStartTime, details.dailyEndTime),
     targetGroup: details.targetGroup.trim(),
     tasks: details.tasks.trim(),
     status,
     updatedAt: now(),
   });
   a.difficultyReason = judgeDifficulty(a).reason;
-  if (approved) return; // 관리자가 확정한 가중치 유지
   const f = details.weightFlags;
-  a.weightFlags = { ...f };
   a.weightNote = details.weightNote.trim();
+  const prev = a.weightFlags ?? { difficulty: false, shortage: false, vulnerable: false };
+  const changed = prev.difficulty !== f.difficulty || prev.shortage !== f.shortage || prev.vulnerable !== f.vulnerable;
+  if (approved && !changed) return; // 가산 항목이 그대로면 관리자가 확정한 가중치 유지
+  a.weightFlags = { ...f };
   a.weightStatus = f.difficulty || f.shortage || f.vulnerable ? 'CANDIDATE' : 'NONE';
   a.weight = 1;
-  if (status === 'PENDING') a.reviewReason = null;
+  if (status === 'PENDING' || approved) a.reviewReason = null;
 }
 
+/** 관리자 「승인 대기」 = 게시 요청 공고 + 모집 중 공고의 가중치 재확인(기관이 가산 항목을 바꿈) */
+const needsReview = (a: Activity) => a.status === 'PENDING' || (a.status === 'RECRUITING' && a.weightStatus === 'CANDIDATE');
 const isOpen = (a: Activity) => a.status === 'RECRUITING' && daysUntil(a.recruitEndDate) >= 0;
 const expected = (a: Activity) => socialValue(a.hoursPerSession, rateOf(a.category), a.weight);
 
@@ -208,18 +228,32 @@ function applicantsOf(d: MockDb, orgId: string): OrgApplicant[] {
     const mine = d.participations.filter((p) => p.userId === u.id && p.activityId === a.id);
     const approved = mine.filter((p) => p.status === 'APPROVED');
     const live = mine.filter((p) => p.status !== 'REJECTED').map((p) => p.date).sort();
+    // 신청 날짜 + 날짜별 기록 (같은 날 기록이 여러 개면 반려가 아닌 최근 기록)
+    const byDay = new Map<string, Participation>();
+    [...mine].sort((x, y) => Number(x.status !== 'REJECTED') - Number(y.status !== 'REJECTED') || x.submittedAt.localeCompare(y.submittedAt)).forEach((p) => byDay.set(p.date, p));
+    const applied = new Map((ap.dates ?? []).map((x) => [x.date, x]));
+    const days = [...new Set([...applied.keys(), ...byDay.keys()])].sort().map((date) => {
+      const ad = applied.get(date);
+      const p = byDay.get(date);
+      return {
+        date, applied: Boolean(ad), startTime: ad?.startTime ?? null, endTime: ad?.endTime ?? null,
+        participationId: p?.id ?? null, status: p?.status ?? null, recordStart: p?.startTime ?? null, recordEnd: p?.endTime ?? null,
+        hours: p?.hours ?? 0, rejectReason: p?.rejectReason ?? null,
+      };
+    });
     rows.push({
       applicationId: ap.id, activityId: a.id, activityTitle: a.title, category: a.category, userId: u.id, userName: u.name, appliedAt: ap.createdAt,
       activityStartDate: a.activityStartDate, activityEndDate: a.activityEndDate, hoursPerSession: a.hoursPerSession,
       approvedCount: approved.length, approvedHours: approved.reduce((sum, p) => sum + p.hours, 0),
       rejectedCount: mine.filter((p) => p.status === 'REJECTED').length, pendingCount: mine.filter((p) => p.status === 'PENDING').length,
       lastDate: live.at(-1) ?? null,
+      dailyStartTime: a.dailyStartTime ?? null, dailyEndTime: a.dailyEndTime ?? null, days,
     });
   }
   return rows.sort((x, y) => y.appliedAt.localeCompare(x.appliedAt));
 }
 
-function recordFor(d: MockDb, applicationId: string, input: { date: string; startTime: string; endTime: string; approve: boolean; reason?: string }, orgId: string | null, note: string) {
+function recordFor(d: MockDb, applicationId: string, input: { date: string; startTime: string; endTime: string; approve: boolean; reason?: string; force?: boolean }, orgId: string | null, note: string) {
   const reason = (input.reason ?? '').trim();
   if (!input.approve && !reason) fail(400, '반려 사유를 입력해 주세요.');
   const ap = d.applications.find((x) => x.id === applicationId && x.status === 'APPLIED') ?? fail(404, '신청 내역을 찾을 수 없습니다.');
@@ -227,7 +261,7 @@ function recordFor(d: MockDb, applicationId: string, input: { date: string; star
   if (orgId !== null && a.organizationId !== orgId) fail(403, '다른 기관 공고의 신청입니다.');
   if (a.sourceType !== 'GREENSTEP') fail(400, 'GreenStep 공고의 신청만 확인할 수 있습니다.');
   const u = d.users.find((x) => x.id === ap.userId) ?? fail(404, '청년 회원을 찾을 수 없습니다.');
-  const p = newParticipation(d, a, u, input.date, input.startTime, input.endTime, note);
+  const p = newParticipation(d, a, u, input.date, input.startTime, input.endTime, input.force ? `${note} (임의 처리)` : note, Boolean(input.force), ap.id);
   decide(p, input.approve, reason);
   save();
   return p;
@@ -543,8 +577,11 @@ export const mockApi: Api = {
       }
       a.views += 1;
       save();
-      const applied = s?.role === 'YOUTH' && d.applications.some((p) => p.activityId === id && p.userId === s.subjectId && p.status === 'APPLIED');
-      return { ...a, applied } as ActivityDetail;
+      const app = s?.role === 'YOUTH' ? d.applications.find((p) => p.activityId === id && p.userId === s.subjectId && p.status === 'APPLIED') : undefined;
+      return {
+        ...a, applied: Boolean(app), appliedDates: app?.dates ?? [],
+        recordedDates: app ? [...recordedDays(d, app.userId, id)].sort() : [],
+      } as ActivityDetail;
     },
   },
 
@@ -558,20 +595,51 @@ export const mockApi: Api = {
         .filter((p) => p.activity)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
-    async apply(activityId) {
+    /** 신청 또는 신청 날짜 변경 (서버 youth.py apply 와 같은 검사) */
+    async apply(activityId, dates) {
       await wait();
       const { d, user } = await requireYouth();
       const a = d.activities.find((x) => x.id === activityId && PUBLIC.includes(x.status)) ?? fail(404, '활동을 찾을 수 없습니다.');
       if (a.sourceType === '1365') fail(400, '1365 공고는 1365 자원봉사포털에서 신청해 주세요.');
       if (!isOpen(a)) fail(400, '모집이 마감된 활동입니다.');
-      if (a.applicantCount >= a.capacity) fail(400, '모집 정원이 찼습니다.');
       const exist = d.applications.find((p) => p.activityId === activityId && p.userId === user.id);
-      if (exist?.status === 'APPLIED') fail(409, '이미 신청한 활동입니다.');
+      const active = exist?.status === 'APPLIED';
+      if (!active && a.applicantCount >= a.capacity) fail(400, '모집 정원이 찼습니다.');
+      const wanted = [...new Set(dates)].sort();
+      if (wanted.length === 0) fail(400, '참여할 날짜를 하나 이상 선택해 주세요.');
+      const old = new Map((active ? exist!.dates ?? [] : []).map((x) => [x.date, x]));
+      const kept = active ? recordedDays(d, user.id, a.id) : new Set<string>();
+      const added = wanted.filter((x) => !old.has(x));
+      const removed = [...old.keys()].filter((x) => !wanted.includes(x));
+      const lost = removed.filter((x) => kept.has(x)).sort()[0];
+      if (lost) fail(400, `기관이 이미 확인한 날짜(${dot(lost)})는 뺄 수 없습니다.`);
+      const t = today();
+      for (const x of added) {
+        if (x < a.activityStartDate || x > a.activityEndDate) fail(400, `활동 기간(${dot(a.activityStartDate)} ~ ${dot(a.activityEndDate)}) 안의 날짜를 선택해 주세요.`);
+        if (x < t) fail(400, `지난 날짜(${dot(x)})는 신청할 수 없습니다.`);
+      }
+      const past = removed.filter((x) => x < t).sort()[0];
+      if (past) fail(400, `지난 날짜(${dot(past)})는 뺄 수 없습니다.`);
+      const [startTime, endTime] = slotOf(a);
+      // 같은 날 시간이 겹치는 다른 공고 신청
+      for (const other of d.applications) {
+        if (other.userId !== user.id || other.status !== 'APPLIED' || other.activityId === a.id) continue;
+        for (const od of other.dates ?? []) {
+          if (added.includes(od.date) && od.startTime < endTime && startTime < od.endTime) {
+            const title = d.activities.find((x) => x.id === other.activityId)?.title ?? '다른';
+            fail(409, `${dot(od.date)} ${od.startTime}~${od.endTime}에 신청한 「${title}」 활동과 시간이 겹칩니다. 그 날짜를 빼고 신청해 주세요.`);
+          }
+        }
+      }
+      const next = [...[...old.values()].filter((x) => wanted.includes(x.date)), ...added.map((date) => ({ date, startTime, endTime }))].sort((x, y) => x.date.localeCompare(y.date));
       if (exist) {
-        exist.status = 'APPLIED';
-        exist.createdAt = now();
-      } else d.applications.push({ id: nextId(d, 'ap'), activityId, userId: user.id, status: 'APPLIED', createdAt: now() });
-      a.applicantCount += 1;
+        if (!active) {
+          exist.status = 'APPLIED';
+          exist.createdAt = now();
+        }
+        exist.dates = next;
+      } else d.applications.push({ id: nextId(d, 'ap'), activityId, userId: user.id, status: 'APPLIED', createdAt: now(), dates: next });
+      if (!active) a.applicantCount += 1;
       save();
     },
     async cancel(activityId) {
@@ -579,8 +647,9 @@ export const mockApi: Api = {
       const { d, user } = await requireYouth();
       const p = d.applications.find((x) => x.activityId === activityId && x.userId === user.id && x.status === 'APPLIED') ?? fail(404, '신청 내역이 없습니다.');
       const a = d.activities.find((x) => x.id === activityId);
-      if (a && daysUntil(a.activityStartDate) < 0) fail(400, '이미 시작된 활동은 취소할 수 없습니다.');
+      if (recordedDays(d, user.id, activityId).size > 0) fail(400, '기관이 활동을 확인한 신청은 취소할 수 없습니다. 남은 날짜만 빼려면 「신청 날짜 변경」을 이용해 주세요.');
       p.status = 'CANCELLED';
+      p.dates = [];
       if (a) a.applicantCount = Math.max(0, a.applicantCount - 1);
       save();
     },
@@ -629,6 +698,41 @@ export const mockApi: Api = {
         certificates: files.map((f, i) => ({ id: `${i + 1}`, name: f.name })), place: input.place.trim(),
       };
       d.participations.push(p);
+      save();
+      return p;
+    },
+    /** 반려된 1365 기록을 고쳐 다시 제출 (서버 youth.py resubmit_external) — 같은 기록을 검증 대기로 */
+    async resubmitExternal(id, input) {
+      await wait();
+      const { d, user } = await requireYouth();
+      const p = d.participations.find((x) => x.id === id && x.userId === user.id) ?? fail(404, '기록을 찾을 수 없습니다.');
+      if (p.source !== '1365') fail(400, 'GreenStep 공고 기록은 기관이 확인합니다. 1365 확인서 기록만 다시 제출할 수 있습니다.');
+      if (p.status !== 'REJECTED') fail(400, '반려된 기록만 고쳐서 다시 제출할 수 있습니다.');
+      const files = input.certificates ?? [];
+      if (files.length > 5) fail(400, '활동확인서는 최대 5장까지 첨부할 수 있습니다.');
+      for (const f of files) {
+        if (!/\.(jpe?g|png)$/i.test(f.name)) fail(400, `활동확인서는 사진 파일(JPG·PNG)만 첨부할 수 있습니다. (${f.name})`);
+        if (f.size > 5 * 1024 * 1024) fail(400, `첨부 파일은 한 장당 5MB 이하만 가능합니다. (${f.name})`);
+      }
+      const title = input.activityTitle.trim();
+      if (!title || !input.orgName.trim()) fail(400, '활동명과 기관명을 입력해 주세요.');
+      if (!(input.place ?? '').trim()) fail(400, '활동 장소를 입력해 주세요.');
+      if (input.date > today()) fail(400, '미래 날짜의 기록은 제출할 수 없습니다.');
+      const hours = hoursBetween(input.startTime, input.endTime);
+      if (hours <= 0 || hours > 12) fail(400, '활동 시간은 0.5~12시간이어야 합니다.');
+      if (!files.length && !(p.certificates?.length || p.certificateName)) fail(400, '1365 활동확인서를 첨부해 주세요.');
+      if (d.participations.some((x) => x.id !== p.id && x.userId === user.id && x.source === '1365' && x.status !== 'REJECTED' && x.date === input.date && x.activityTitle === title))
+        fail(409, '같은 날짜에 같은 활동의 확인서를 이미 제출했습니다.');
+      const rate = rateOf(input.category);
+      Object.assign(p, {
+        activityTitle: title, orgName: input.orgName.trim(), category: input.category, date: input.date, startTime: input.startTime, endTime: input.endTime,
+        hours, rateSnapshot: rate, weightSnapshot: 1, valueKrw: socialValue(hours, rate, 1), status: 'EXTERNAL_PENDING', place: input.place.trim(),
+        rejectReason: null, reviewedAt: null, submittedAt: now(), verifiedWork: null, verifiedPlace: null, verifiedOrg: null,
+      });
+      if (files.length) {
+        p.certificateName = files[0].name;
+        p.certificates = files.map((f, i) => ({ id: `${i + 1}`, name: f.name }));
+      }
       save();
       return p;
     },
@@ -765,6 +869,12 @@ export const mockApi: Api = {
       validateActivity(input);
       if (input.capacity < a.applicantCount) fail(400, `이미 ${a.applicantCount}명이 신청했습니다. 정원을 그보다 적게 줄일 수 없습니다.`);
       if (input.status === 'DRAFT' && a.status === 'RECRUITING' && a.applicantCount > 0) fail(400, '신청자가 있는 공고는 임시저장으로 내릴 수 없습니다.');
+      const outside = d.applications
+        .filter((x) => x.activityId === a.id && x.status === 'APPLIED')
+        .flatMap((x) => (x.dates ?? []).map((y) => y.date))
+        .filter((x) => x < input.activityStartDate || x > input.activityEndDate)
+        .sort()[0];
+      if (outside) fail(400, `청년이 신청한 날짜(${dot(outside)})가 활동 기간 밖이 됩니다. 활동 기간을 그 날짜가 포함되게 정해 주세요.`);
       applyInput(a, input, requested(a.status, input.status));
       save();
       return a;
@@ -987,7 +1097,7 @@ export const mockApi: Api = {
         youthCount: d.users.filter((u) => u.accountStatus !== 'WITHDRAWN').length,
         orgCount: d.organizations.length,
         memberCount: d.org_members.filter((m) => m.membershipStatus === 'ACTIVE').length,
-        pendingActivities: d.activities.filter((a) => a.status === 'PENDING').length,
+        pendingActivities: d.activities.filter(needsReview).length,
         pendingExternal: d.participations.filter((p) => p.status === 'EXTERNAL_PENDING').length,
         totalHours: sumHours(approved),
         totalValue: sumValue(approved),
@@ -1137,13 +1247,32 @@ export const mockApi: Api = {
       await wait();
       const { d } = await requireAdmin();
       return d.activities
-        .filter((a) => a.sourceType === 'GREENSTEP' && a.status !== 'DRAFT' && (!status || a.status === status))
+        .filter((a) => a.sourceType === 'GREENSTEP' && a.status !== 'DRAFT' && (!status || (status === 'PENDING' ? needsReview(a) : a.status === status)))
         .sort((a, b) => (status === 'PENDING' ? a.updatedAt.localeCompare(b.updatedAt) : b.updatedAt.localeCompare(a.updatedAt)));
     },
     async reviewActivity(id, input) {
       await wait();
       const { d } = await requireAdmin();
       const a = d.activities.find((x) => x.id === id && x.sourceType === 'GREENSTEP') ?? fail(404, '공고를 찾을 수 없습니다.');
+      if (a.status === 'RECRUITING' && a.weightStatus === 'CANDIDATE') {
+        // 가중치 재확인 — 공고는 계속 게시. 승인 = 가산 항목 확정, 반려 = 가산 신청 반려(1.0)
+        if (input.approve) {
+          a.weightFlags = { ...input.flags };
+          a.weight = weightOf(a.weightFlags);
+          a.weightStatus = a.weight > 1 ? 'CONFIRMED' : 'NONE';
+          a.reviewReason = null;
+        } else {
+          if (!(input.reason ?? '').trim()) fail(400, '반려 사유를 입력해 주세요.');
+          a.weightFlags = { difficulty: false, shortage: false, vulnerable: false };
+          a.weight = 1;
+          a.weightStatus = 'NONE';
+          a.reviewReason = `[가중치 신청 반려] ${input.reason!.trim()}`;
+        }
+        a.reviewedAt = now();
+        a.updatedAt = now();
+        save();
+        return a;
+      }
       if (a.status !== 'PENDING') fail(400, '승인 대기 중인 공고만 처리할 수 있습니다.');
       if (input.approve) {
         const f: WeightFlags = { ...input.flags };

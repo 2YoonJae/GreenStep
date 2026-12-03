@@ -20,11 +20,19 @@ DEMO_PASSWORD = "demo1234"
 DEMO_ORG_KEYS = {"GS-DEMO-0001": "1298210001", "GS-DEMO-0002": "1058210002", "GS-DEMO-0003": "2068210003"}
 
 
-def _activity(org: m.Organization, **kw) -> m.Activity:
+def _slot(hours: float, start: time) -> dict:
+    """하루 활동 시간 (0015) — 시작 시각 + 회당 시간"""
+    end = (datetime.combine(date(2000, 1, 1), start) + timedelta(minutes=round(float(hours) * 60))).time()
+    return dict(daily_start_time=start, daily_end_time=end)
+
+
+def _activity(org: m.Organization, daily_start: time = time(15, 0), **kw) -> m.Activity:
     details = kw.pop("details")
     a = m.Activity(organization=org, source_type="GREENSTEP", status="RECRUITING", applicant_count=0, **kw)
     r = judge_difficulty(details["target_group"], details["tasks"])
-    a.details = m.ActivityDetail(**details, difficulty_reason=r.reason, weight_status="NONE")  # 게시된 데모 공고 — 가산 신청 없음
+    a.details = m.ActivityDetail(  # 게시된 데모 공고 — 가산 신청 없음
+        **details, **_slot(details["hours_per_session"], daily_start), difficulty_reason=r.reason, weight_status="NONE",
+    )
     return a
 
 
@@ -174,7 +182,7 @@ def _history_activity(db, spec: dict) -> m.Activity:
         capacity=spec["capacity"],
     )
     a.details = m.ActivityDetail(
-        **det, difficulty_reason=r.reason,
+        **det, **_slot(det["hours_per_session"], time(14, 0)), difficulty_reason=r.reason,  # 지난 기록은 14:00 시작
         weight=Decimal(str(spec["weight"])) if confirmed else Decimal("1.0"),
         weight_status="CONFIRMED" if confirmed else "NONE",
         weight_difficulty=confirmed,
@@ -295,6 +303,7 @@ def run() -> None:
             ),
             _activity(
                 org, title="어르신과 나누는 따뜻한 일상", category="care", region_code=REGION_CODE["경기"], region_name="경기 성남시",
+                daily_start=time(10, 0),
                 address="경기 성남시 수정구 이웃로 12 프로그램실", description="어르신 여가 프로그램(만들기·노래교실) 준비와 진행을 돕습니다.",
                 recruit_start_date=today - timedelta(days=3), recruit_end_date=today + timedelta(days=10),
                 activity_start_date=today + timedelta(days=14), activity_end_date=today + timedelta(days=35), capacity=10,

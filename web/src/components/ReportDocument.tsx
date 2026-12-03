@@ -8,6 +8,7 @@ import '../styles/report.css';
 /*
  * ESG 경영 보고서 문서 — 원본 시안 PDF(A안 Ocean Corporate · B안 Editorial Mono · C안 Swiss Grid)를 옮긴 가로형 A4 3면
  *   1면 표지(기관 소개) · 2면 인사말 + 하이라이트 · 3면 사회적 가치 성과(월별 · 분야별 · 활동별 · 내년 계획)
+ *   + 4면~ 청년 봉사 활동 내역 (기관이 승인한 기록을 활동 · 날짜별로, 청년 이름 없이 인원수만 — 2026-12-03 추가, 한 면 18줄)
  * 수치는 모두 집계 스냅샷(기관 승인 기록), 글은 기관이 쓴 본문. 발행 전에는 워터마크.
  * 원본 대비 변경: 환경 지표·외부 ESG 등급 → GreenStep 지표, 기관장 사진 자리 → 기관명 첫 글자, 예시 수치 → DB 집계
  */
@@ -340,13 +341,79 @@ function DesignC({ v }: { v: ReportView }) {
   );
 }
 
-/** 보고서 문서 3면. report.theme 으로 디자인 선택 (A/B/C) */
+/* ═════════════ 4면~ 청년 봉사 활동 내역 ═════════════ */
+
+const LOG_ROWS = 18; // 한 면에 들어가는 줄 수
+
+function LogPages({ v, theme }: { v: ReportView; theme: 'A' | 'B' | 'C' }) {
+  if (v.byDate.length === 0) return null;
+  const pages: (typeof v.byDate)[] = [];
+  for (let i = 0; i < v.byDate.length; i += LOG_ROWS) pages.push(v.byDate.slice(i, i + LOG_ROWS));
+  const sum = v.byDate.reduce((acc, d) => ({ records: acc.records + d.records, hours: acc.hours + d.hours, value: acc.value + d.value }), { records: 0, hours: 0, value: 0 });
+  const days = new Set(v.byDate.map((d) => d.date)).size;
+  return (
+    <>
+      {pages.map((rows, i) => (
+        <section key={i} className={`er-page er-log er-log-${theme.toLowerCase()}`}>
+          <header>
+            <div>
+              <small className="er-log-en">04 VOLUNTEER LOG{pages.length > 1 ? ` · ${i + 1}/${pages.length}` : ''}</small>
+              <h2>청년 봉사 활동 내역</h2>
+            </div>
+            <p>
+              {v.orgName} {v.year} ESG 경영 보고서 · {String(4 + i).padStart(2, '0')}
+              <br />
+              기관이 승인한 봉사 기록 · 활동일별 · 청년 개인정보 없이 인원수만
+            </p>
+          </header>
+          {i === 0 && (
+            <div className="er-log-sum">
+              <span>활동일<b>{days}일</b></span>
+              <span>승인 기록<b>{num(sum.records)}건</b></span>
+              <span>봉사 시간<b>{num(Math.round(sum.hours * 10) / 10)}시간</b></span>
+              <span>사회적 가치<b>{won(sum.value)}원</b></span>
+            </div>
+          )}
+          <table>
+            <thead>
+              <tr><th>활동일</th><th>활동</th><th>분야</th><th className="r">참여 청년</th><th className="r">승인 기록</th><th className="r">봉사 시간</th><th className="r">사회적 가치(원)</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((d) => (
+                <tr key={`${d.date}-${d.activityId ?? d.title}`}>
+                  <td className="r" style={{ textAlign: 'left' }}>{d.date.replace(/-/g, '.')}</td>
+                  <td className="t" title={d.title}>{d.title}</td>
+                  <td>{CATEGORY_META[d.category].label}</td>
+                  <td className="r">{d.youth}명</td>
+                  <td className="r">{d.records}건</td>
+                  <td className="r">{num(d.hours)}시간</td>
+                  <td className="r"><b>{won(d.value)}</b></td>
+                </tr>
+              ))}
+            </tbody>
+            {i === pages.length - 1 && (
+              <tfoot>
+                <tr><td colSpan={4}>합계</td><td className="r">{num(sum.records)}건</td><td className="r">{num(Math.round(sum.hours * 10) / 10)}시간</td><td className="r">{won(sum.value)}</td></tr>
+              </tfoot>
+            )}
+          </table>
+          <p className="er-log-note"><span>* 시간 × 표준 단가 × 기관 가중치(기록 시점 스냅샷) · 집계 기준 {v.generatedAt}</span><span>{confirmText(v)} · v{v.version}</span></p>
+          <Wm on={v.preview} />
+        </section>
+      ))}
+    </>
+  );
+}
+
+/** 보고서 문서 3면 (+ 활동 내역 면). report.theme 으로 디자인 선택 (A/B/C) */
 export function ReportDocument({ report, snap }: { report: CsrReport; snap: ReportSnapshot }) {
   useReportFonts();
   const v = buildReportView(report, snap);
+  const theme = report.theme === 'B' || report.theme === 'C' ? report.theme : 'A';
   return (
     <div className="er-wrap">
-      {report.theme === 'B' ? <DesignB v={v} /> : report.theme === 'C' ? <DesignC v={v} /> : <DesignA v={v} />}
+      {theme === 'B' ? <DesignB v={v} /> : theme === 'C' ? <DesignC v={v} /> : <DesignA v={v} />}
+      <LogPages v={v} theme={theme} />
     </div>
   );
 }

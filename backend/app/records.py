@@ -184,11 +184,13 @@ def current_rule(db: Session) -> m.ValuationRule:
 
 
 def new_participation(
-    db: Session, a: m.Activity, app: m.Application, d: date, start_time: str, end_time: str, note: str = ""
+    db: Session, a: m.Activity, app: m.Application, d: date, start_time: str, end_time: str, note: str = "",
+    allow_future: bool = False,
 ) -> m.Participation:
     """검사(활동 기간 안 · 오늘 이전 · 0.5~12시간 · 같은 날짜 중복 없음) 후 PENDING 기록 생성 (commit 은 호출한 쪽)
-    participations + participation_details + record_attributions + social_value_calculations(이 시점 단가·가중치 스냅샷)"""
-    if d > today_kst():
+    participations + participation_details + record_attributions + social_value_calculations(이 시점 단가·가중치 스냅샷)
+    allow_future = 기관·관리자의 임의 처리 (아직 오지 않은 날짜도 활동 기간 안이면 허용)"""
+    if d > today_kst() and not allow_future:
         raise HTTPException(400, "미래 날짜의 기록은 만들 수 없습니다.")
     if (a.activity_start_date and d < a.activity_start_date) or (a.activity_end_date and d > a.activity_end_date):
         raise HTTPException(400, f"활동 기간({a.activity_start_date} ~ {a.activity_end_date}) 안의 날짜를 선택해 주세요.")
@@ -230,3 +232,13 @@ def new_participation(
         estimated_value_krw=Decimal(round(mins / 60 * rate * float(weight))),
     ))
     return p
+
+
+def slot_minutes(start: time, end: time) -> int:
+    """하루 활동 시간(시작~종료) 분, 30분 단위 내림"""
+    raw = (end.hour * 60 + end.minute) - (start.hour * 60 + start.minute)
+    return max(0, raw // 30 * 30)
+
+
+def overlaps(s1: time, e1: time, s2: time, e2: time) -> bool:
+    return s1 < e2 and s2 < e1

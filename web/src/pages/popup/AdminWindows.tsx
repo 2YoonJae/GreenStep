@@ -63,7 +63,7 @@ function ActivityReview({ id, onBusy }: { id: string; onBusy: (b: boolean) => vo
       <div>
         <div className="mb-2 flex flex-wrap gap-2">
           <span className="st st-blue">{CATEGORY_META[a.category].label}</span>
-          <span className="st st-warn">{a.status === 'PENDING' ? '승인 대기' : a.status}</span>
+          <span className="st st-warn">{a.status === 'PENDING' ? '승인 대기' : a.status === 'RECRUITING' ? '모집 중 · 가중치 재확인' : a.status}</span>
         </div>
         <h2 className="text-[22px] font-bold">{a.title}</h2>
         {a.summary && <p className="mt-1 text-body">{a.summary}</p>}
@@ -72,13 +72,16 @@ function ActivityReview({ id, onBusy }: { id: string; onBusy: (b: boolean) => vo
         <div><dt>기관</dt><dd>{a.orgName}</dd></div>
         <div><dt>장소</dt><dd>{a.address ? `${a.regionName} · ${a.address}` : a.regionName}</dd></div>
         <div><dt>모집 기간</dt><dd>{dateDot(a.recruitStartDate)} ~ {dateDot(a.recruitEndDate)} · 정원 {a.capacity}명</dd></div>
-        <div><dt>활동 기간</dt><dd>{period(a.activityStartDate, a.activityEndDate)} · 회당 {a.hoursPerSession}시간</dd></div>
+        <div><dt>활동 기간</dt><dd>{period(a.activityStartDate, a.activityEndDate)}{a.dailyStartTime ? ` · 매일 ${a.dailyStartTime}~${a.dailyEndTime}` : ''} · 회당 {a.hoursPerSession}시간</dd></div>
         <div><dt>대상자</dt><dd>{a.targetGroup || '—'}</dd></div>
         <div><dt>수행 업무</dt><dd>{a.tasks || '—'}</dd></div>
       </dl>
       {a.description && <p className="whitespace-pre-line rounded-lg bg-surface p-4 text-[14px] text-body">{a.description}</p>}
 
       <section className="panel" style={{ padding: '16px 20px' }}>
+        {a.status === 'RECRUITING' && (
+          <p className="mb-3 text-[14px] text-body">모집 중인 공고의 가산 항목을 기관이 바꿨습니다. 승인하면 가중치가 확정되고, 반려하면 가중치 1.0으로 유지됩니다. 공고는 어느 쪽이든 계속 게시됩니다.</p>
+        )}
         <p className="font-bold">기관 신청 가산 항목: {weightFlagText(a.weightFlags)}</p>
         <p className="mt-1 whitespace-pre-line text-[14px] text-body">신청 사유: {a.weightNote || '—'}</p>
         <p className="mt-1 text-[13px] text-muted">직무 난이도 자동 분류(참고): {judge.candidate ? '해당' : '해당 없음'} — {judge.reason}</p>
@@ -99,7 +102,7 @@ function ActivityReview({ id, onBusy }: { id: string; onBusy: (b: boolean) => vo
         </p>
       </section>
       <div className="field">
-        <label htmlFor="rv-reason">반려 사유 (반려할 때만 · 기관에 표시됩니다)</label>
+        <label htmlFor="rv-reason">{a.status === 'RECRUITING' ? '가중치 신청 반려 사유' : '반려 사유'} (반려할 때만 · 기관에 표시됩니다)</label>
         <textarea id="rv-reason" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="예) 활동 장소 주소를 구체적으로 적어 주세요." />
       </div>
     </form>
@@ -116,7 +119,7 @@ export function ActivityReviewWindow() {
         <>
           <button className="button" onClick={() => closePopup('/admin/activities')}>닫기</button>
           <button className="button danger" form="review-form" type="submit" value="reject" disabled={busy}>반려</button>
-          <button className="button primary" form="review-form" type="submit" value="approve" disabled={busy}>승인하고 게시</button>
+          <button className="button primary" form="review-form" type="submit" value="approve" disabled={busy}>승인 · 가중치 확정</button>
         </>
       }
     >

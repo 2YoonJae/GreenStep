@@ -1,6 +1,7 @@
 """권한 검사와 응답 변환. 기관 API 는 토큰의 기관과 대상 데이터의 기관이 같을 때만 허용합니다."""
 import uuid
 from dataclasses import dataclass
+from datetime import time
 
 from fastapi import Depends, HTTPException
 from sqlalchemy import select
@@ -12,6 +13,10 @@ from app.db import get_db
 from app.security import Principal, current_principal
 
 # ───────── 응답 변환 (테이블 행 → API JSON) ─────────
+
+
+def hhmm(t: time | None) -> str | None:
+    return t.strftime("%H:%M") if t else None
 
 
 def user_out(u: m.User) -> s.UserOut:
@@ -54,6 +59,7 @@ def activity_out(a: m.Activity, cls: type[s.ActivityOut] = s.ActivityOut, **extr
         capacity=a.capacity or 0, applicant_count=a.applicant_count, status=a.status, created_at=a.created_at, updated_at=a.updated_at,
         org_name=a.organization.name if a.organization else (a.external_org_name or ""),
         summary=d.summary if d else "", hours_per_session=float(d.hours_per_session) if d else 0,
+        daily_start_time=hhmm(d.daily_start_time) if d else None, daily_end_time=hhmm(d.daily_end_time) if d else None,
         target_group=d.target_group if d else "", tasks=d.tasks if d else "",
         difficulty_reason=d.difficulty_reason if d else None,
         weight=float(d.weight) if d else 1.0, weight_status=d.weight_status if d else "NONE",
@@ -64,6 +70,14 @@ def activity_out(a: m.Activity, cls: type[s.ActivityOut] = s.ActivityOut, **extr
         weight_note=d.weight_note if d else "", review_reason=d.review_reason if d else None, reviewed_at=d.reviewed_at if d else None,
         **extra,
     )
+
+
+def dates_out(app: m.Application) -> list[s.ApplicationDateOut]:
+    """신청한 참여 날짜 (application_dates, 날짜순)"""
+    return [
+        s.ApplicationDateOut(date=ad.activity_date, start_time=ad.start_time.strftime("%H:%M"), end_time=ad.end_time.strftime("%H:%M"))
+        for ad in app.dates
+    ]
 
 
 # ───────── 권한 ─────────

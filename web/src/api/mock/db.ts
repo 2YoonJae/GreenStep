@@ -5,8 +5,8 @@
 import type { Activity, AdminAccount, Application, CsrReport, Faq, Notice, OrgKey, OrgMember, Organization, Participation, PayMethod, ResumeDoc, Role, User } from '../../data/types';
 import * as seed from '../../data/seed';
 
-// v6: 공지·FAQ 관리 · 1365 관리자 확인 정보 / v5: 관리자 · 공고 심사 · 기관 직원 가입(키 1개 = 기관 1곳) · 관심 활동 · 결제 — 이전 저장분은 새로 생성
-const DB_KEY = 'greenstep-demo-v9';
+// v10: 공고 하루 활동 시간 · 신청 날짜 여러 개 / v6: 공지·FAQ 관리 · 1365 관리자 확인 정보 / v5: 관리자 · 공고 심사 · 기관 직원 가입(키 1개 = 기관 1곳) · 관심 활동 · 결제 — 이전 저장분은 새로 생성
+const DB_KEY = 'greenstep-demo-v10';
 const SESSION_KEY = 'greenstep-session-v1';
 
 interface Credential {
@@ -67,7 +67,7 @@ async function createSeedDb(): Promise<MockDb> {
       ...seed.seedAdmins.map((a) => ({ subjectType: 'ADMIN' as const, subjectId: a.id, email: a.loginId, passwordHash: adminHash })),
     ],
     activities: clone(seed.seedActivities),
-    applications: [...clone(seed.seedApplications), { id: 'ap3', activityId: 'c3', userId: 'u1', status: 'APPLIED', createdAt: '2026-10-28T10:00:00.000Z' }],
+    applications: [...clone(seed.seedApplications), { id: 'ap3', activityId: 'c3', userId: 'u1', status: 'APPLIED', createdAt: '2026-10-28T10:00:00.000Z', dates: [] }],
     participations: clone(seed.seedParticipations),
     resumes: [],
     csr_reports: clone(seed.seedReports),

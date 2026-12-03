@@ -48,7 +48,7 @@ export const httpApi: Api = {
 
   applications: {
     mine: () => http.get(EP.me.applications),
-    apply: (id) => http.post(EP.applications(id)),
+    apply: (id, dates) => http.post(EP.applications(id), { dates }),
     cancel: (id) => http.del(EP.applications(id)),
   },
 
@@ -60,6 +60,12 @@ export const httpApi: Api = {
       Object.entries(rest).forEach(([k, v]) => form.append(k, String(v)));
       certificates.forEach((f) => form.append('certificates', f));
       return http.form(EP.me.external, form);
+    },
+    resubmitExternal: (id, { certificates, ...rest }) => {
+      const form = new FormData();
+      Object.entries(rest).forEach(([k, v]) => form.append(k, String(v)));
+      certificates.forEach((f) => form.append('certificates', f));
+      return http.form(EP.me.resubmit(id), form);
     },
   },
 

@@ -15,12 +15,13 @@ export const EP = {
   },
   activities: '/activities', // GET ?q&region&category&source&status&sort&bonus&closing&page&pageSize → Page<Activity>
   activity: (id: string) => `/activities/${id}`, // GET → ActivityDetail
-  applications: (id: string) => `/activities/${id}/applications`, // POST 신청 / DELETE 취소 (YOUTH)
+  applications: (id: string) => `/activities/${id}/applications`, // POST {dates} 신청·날짜 변경 / DELETE 취소 (YOUTH)
   me: {
     profile: '/me', // PATCH (YOUTH)
     applications: '/me/applications', // GET → ApplicationView[]
     participations: '/me/participations', // GET / POST ParticipationInput
     external: '/me/participations/external', // POST multipart (activityTitle, orgName, place, category, date, startTime, endTime, certificates[] 최대 5장)
+    resubmit: (id: string) => `/me/participations/${id}/resubmit`, // POST multipart (같은 항목, certificates 비우면 이전 확인서 그대로) — 반려된 1365 기록
     resume: '/me/resume', // GET 최근 발급본 / POST {featured, paymentMethod?} 발급 (결제 1번 = 발급 + 재발급 3번 무료)
     resumeQuota: '/me/resume/quota', // GET 무료 재발급 남은 횟수
     saved: '/me/saved', // GET → Activity[] (관심 활동)

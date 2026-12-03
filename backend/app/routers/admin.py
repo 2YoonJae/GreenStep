@@ -5,6 +5,7 @@
 - 기관: 기관 등록(기관 정보 입력 → 랜덤 기관 코드 키 발급) · 수정 · 키 재발급 · 직원(개인정보) 해제
          · 공고 · ESG 데이터(연도별 집계) · ESG 경영 보고서 · 신청자 활동 확인(기관 대신 승인/반려)
 - 공고 심사: 기관이 게시 요청한 공고(PENDING) 승인 → RECRUITING (가산 항목 확정) / 반려(사유)
+  모집 중 공고의 가산 항목을 기관이 바꾸면(weight_status CANDIDATE) 「가중치 재확인」 — 승인 = 가중치 확정, 반려 = 가산 신청 반려(1.0)
 - 1365 활동확인서 심사: 확인서 사진을 보고 청년 제출 정보(봉사 제목 · 활동 분야 · 수요처 · 활동일 · 시간)를 고치고
   활동 장소 · 확인 기관을 직접 적어 승인(이력서 반영) / 반려(사유)
 - 회원 개인정보 보기 · 수정 · 삭제(탈퇴 처리 = 익명화) — 청년 · 기관 직원(전체 직원 목록 GET /admin/members)
@@ -25,7 +26,7 @@ from app import models as m
 from app import schemas as s
 from app.config import settings
 from app.db import get_db
-from app.deps import activity_out, member_out, org_out, parse_uuid, require_admin, user_out
+from app.deps import activity_out, dates_out, member_out, org_out, parse_uuid, require_admin, user_out
 from app.routers.auth import _check_password, anonymize_user
 from app.routers.public import faq_out, notice_out
 from app.security import hash_password
@@ -56,7 +57,8 @@ def overview(_: m.User = Depends(require_admin), db: Session = Depends(get_db)):
           (SELECT COUNT(*) FROM users u JOIN user_profiles p ON p.user_id = u.user_id WHERE u.account_status <> 'WITHDRAWN') AS youth,
           (SELECT COUNT(*) FROM organizations) AS orgs,
           (SELECT COUNT(*) FROM org_members WHERE membership_status = 'ACTIVE') AS members,
-          (SELECT COUNT(*) FROM activities WHERE status = 'PENDING') AS pending_activities,
+          (SELECT COUNT(*) FROM activities a LEFT JOIN activity_details d ON d.activity_id = a.activity_id
+            WHERE a.status = 'PENDING' OR (a.status = 'RECRUITING' AND d.weight_status = 'CANDIDATE')) AS pending_activities,
           (SELECT COUNT(*) FROM participations WHERE status = 'PENDING' AND record_source <> 'GREENSTEP') AS pending_external,
           (SELECT COALESCE(SUM(approved_minutes), 0) / 60.0 FROM participations WHERE status = 'APPROVED') AS hours,
           (SELECT COALESCE(SUM(v.estimated_value_krw), 0) FROM participations p
@@ -132,7 +134,7 @@ def youth_detail(user_id: str, _: m.User = Depends(require_admin), db: Session =
             s.ApplicationViewOut(
                 id=str(a.application_id), activity_id=str(a.activity_id), user_id=str(a.user_id),
                 status="CANCELLED" if a.status in ("CANCELLED", "REJECTED") else "APPLIED", created_at=a.applied_at,
-                activity=activity_out(a.activity),
+                activity=activity_out(a.activity), dates=dates_out(a),
             )
             for a in apps
         ],
@@ -404,7 +406,12 @@ def record_for_applicant(application_id: str, body: s.OrgRecordIn, admin: m.User
 def activities(status: str = "", _: m.User = Depends(require_admin), db: Session = Depends(get_db)):
     """GreenStep 공고 (임시저장 제외). status 로 거름. 승인 대기는 오래된 순"""
     q = select(m.Activity).where(m.Activity.source_type == "GREENSTEP", m.Activity.status != "DRAFT")
-    if status:
+    if status == "PENDING":
+        # 승인 대기 + 모집 중 공고의 가중치 재확인(기관이 가산 항목을 바꿈)
+        q = q.join(m.ActivityDetail, m.ActivityDetail.activity_id == m.Activity.activity_id, isouter=True).where(
+            (m.Activity.status == "PENDING") | ((m.Activity.status == "RECRUITING") & (m.ActivityDetail.weight_status == "CANDIDATE"))
+        )
+    elif status:
         q = q.where(m.Activity.status == status)
     q = q.order_by(m.Activity.updated_at if status == "PENDING" else m.Activity.updated_at.desc())
     return [activity_out(a) for a in db.scalars(q).unique()]
@@ -417,10 +424,30 @@ def review_activity(activity_id: str, body: s.ActivityReviewIn, _: m.User = Depe
     ).unique().first()
     if a is None or a.source_type != "GREENSTEP":
         raise HTTPException(404, "공고를 찾을 수 없습니다.")
-    if a.status != "PENDING":
-        raise HTTPException(400, "승인 대기 중인 공고만 처리할 수 있습니다.")
     d = a.details
     now = datetime.now(timezone.utc)
+    if a.status == "RECRUITING" and d is not None and d.weight_status == "CANDIDATE":
+        # 가중치 재확인 — 공고는 계속 게시. 승인 = 가산 항목 확정, 반려 = 가산 신청 반려(1.0, 사유는 기관에 표시)
+        if body.approve:
+            f = body.flags
+            d.weight_difficulty, d.weight_shortage, d.weight_vulnerable = f.difficulty, f.shortage, f.vulnerable
+            d.weight = weight_of(f.difficulty, f.shortage, f.vulnerable)
+            d.weight_status = "CONFIRMED" if d.weight > 1 else "NONE"
+            d.review_reason = None
+        else:
+            reason = body.reason.strip()
+            if not reason:
+                raise HTTPException(400, "반려 사유를 입력해 주세요.")
+            d.weight_difficulty = d.weight_shortage = d.weight_vulnerable = False
+            d.weight = Decimal("1.0")
+            d.weight_status = "NONE"
+            d.review_reason = f"[가중치 신청 반려] {reason}"
+        d.reviewed_at = now
+        db.commit()
+        db.refresh(a)
+        return activity_out(a)
+    if a.status != "PENDING":
+        raise HTTPException(400, "승인 대기 중인 공고만 처리할 수 있습니다.")
     if body.approve:
         f = body.flags
         d.weight_difficulty, d.weight_shortage, d.weight_vulnerable = f.difficulty, f.shortage, f.vulnerable

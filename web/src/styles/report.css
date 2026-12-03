@@ -223,6 +223,35 @@
 .ec-road b { font-size: 30px; }
 .ec-road p { margin-top: auto; font-size: 12.5px; line-height: 1.5; }
 
+/* ═════════════ 4면~ 청년 봉사 활동 내역 (세 디자인 공통 틀 · 색만 디자인별) ═════════════ */
+.er-log { display: flex; flex-direction: column; padding: 38px 52px 30px; --acc: #0b2a5b; --sub: #3c5378; --rule: #c9d8ea; --rule2: #eef3f9; color: var(--acc); }
+.er-log header { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; border-bottom: 2px solid var(--acc); padding-bottom: 12px; }
+.er-log header small { display: block; font-size: 11px; font-weight: 800; letter-spacing: .12em; color: var(--sub); }
+.er-log header h2 { font-size: 28px; font-weight: 800; line-height: 1.25; margin-top: 4px; }
+.er-log header p { font-size: 12px; color: var(--sub); text-align: right; line-height: 1.6; }
+.er-log .er-log-sum { display: flex; gap: 28px; margin-top: 12px; font-size: 12.5px; color: var(--sub); }
+.er-log .er-log-sum b { color: var(--acc); font-size: 15px; margin-left: 4px; }
+.er-log table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12px; }
+.er-log th { text-align: left; font-weight: 700; color: var(--sub); border-bottom: 1px solid var(--rule); padding: 6px 8px; white-space: nowrap; }
+.er-log td { border-bottom: 1px solid var(--rule2); padding: 6.5px 8px; color: #222; }
+.er-log td.t { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.er-log .r { text-align: right; white-space: nowrap; }
+.er-log tfoot td { border-top: 2px solid var(--acc); border-bottom: 0; font-weight: 800; color: var(--acc); }
+.er-log .er-log-note { margin-top: auto; padding-top: 10px; display: flex; justify-content: space-between; font-size: 10.5px; color: var(--sub); }
+.er-log-a { background: #f3f7fb; }
+.er-log-a header h2, .er-log-a .er-log-en { font-family: 'Montserrat', 'Pretendard', sans-serif; }
+.er-log-a table { background: #fff; }
+.er-log-b { --acc: #111; --sub: #555; --rule: #111; --rule2: #cfcfca; background: #fafaf7; }
+.er-log-b header small { color: #c8331f; }
+.er-log-b header h2 { font-family: 'Noto Serif KR', 'Nanum Myeongjo', Georgia, serif; font-weight: 900; }
+.er-log-b tfoot td { color: #c8331f; }
+.er-log-c { --acc: #000; --sub: #000; --rule: #000; --rule2: #d5d5d5; }
+.er-log-c header { border-bottom: 1.5px solid #000; }
+.er-log-c header small { color: #1546ff; }
+.er-log-c header h2 { font-family: 'Archivo Black', 'Pretendard', sans-serif; font-weight: 400; letter-spacing: -.02em; }
+.er-log-c th { background: #1546ff; color: #fff; border-bottom: 0; }
+.er-log-c tfoot td { border-top: 1.5px solid #000; }
+
 @page er-landscape { size: A4 landscape; margin: 0; }
 @media print {
   .er-wrap { background: none; padding: 0; border-radius: 0; overflow: visible; }

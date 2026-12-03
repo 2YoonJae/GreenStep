@@ -1,10 +1,10 @@
 """SQLAlchemy 모델. 테이블 정의의 기준은 alembic/versions/0001_initial_schema.sql 입니다.
 여기에는 API·시드가 읽고 쓰는 테이블만 매핑합니다."""
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, Time, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -117,6 +117,20 @@ class Application(Base):
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     activity: Mapped[Activity] = relationship(lazy="joined")
+    dates: Mapped[list["ApplicationDate"]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", order_by="ApplicationDate.activity_date",
+    )
+
+
+class ApplicationDate(Base):
+    """신청한 참여 날짜 (0015) — 신청 1건에 날짜 여러 개. 시간은 신청 시점 공고 하루 활동 시간 복사본"""
+
+    __tablename__ = "application_dates"
+    application_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("applications.application_id", ondelete="CASCADE"), primary_key=True)
+    activity_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    start_time: Mapped[time] = mapped_column(Time)
+    end_time: Mapped[time] = mapped_column(Time)
+    created_at: Mapped[datetime] = _now()
 
 
 class Participation(Base):
@@ -290,6 +304,9 @@ class ActivityDetail(Base):
     activity_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("activities.activity_id"), primary_key=True)
     summary: Mapped[str] = mapped_column(String(80), server_default="")
     hours_per_session: Mapped[Decimal] = mapped_column(Numeric(3, 1))
+    # 기관이 정한 하루 활동 시간 (0015) — 1365 수집 공고는 NULL
+    daily_start_time: Mapped[time | None] = mapped_column(Time)
+    daily_end_time: Mapped[time | None] = mapped_column(Time)
     target_group: Mapped[str] = mapped_column(String(100), server_default="")
     tasks: Mapped[str] = mapped_column(String(200), server_default="")
     individual_support: Mapped[bool] = mapped_column(Boolean, server_default="false")

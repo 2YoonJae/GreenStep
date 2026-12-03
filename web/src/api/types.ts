@@ -4,6 +4,7 @@ import type {
   ActivityQuery,
   ActivityStatus,
   AiSection,
+  ApplicationDate,
   ApplicationView,
   CsrReport,
   ExternalParticipationInput,
@@ -116,6 +117,8 @@ export interface OrgRecordInput {
   endTime: string;
   approve: boolean;
   reason?: string;
+  /** 임의 처리 — 아직 오지 않은 날짜도 승인·반려 (활동 기간 안) */
+  force?: boolean;
 }
 
 export interface ResumeIssueInput {
@@ -132,7 +135,14 @@ export interface MeUpdateInput {
 export interface ActivityDetail extends Activity {
   /** 로그인한 청년의 신청 여부 */
   applied: boolean;
+  /** 로그인한 청년이 신청한 날짜 */
+  appliedDates: ApplicationDate[];
+  /** 그중 기관이 이미 확인(승인·반려)한 날짜 — 빼거나 바꿀 수 없음 */
+  recordedDates: string[];
 }
+
+/** 1365 확인서 다시 제출 — 확인서를 비우면 이전 확인서를 그대로 씀 */
+export type ExternalResubmitInput = Omit<ExternalParticipationInput, 'certificates'> & { certificates: File[] };
 
 export interface Api {
   mode: 'mock' | 'http';
@@ -168,7 +178,8 @@ export interface Api {
 
   applications: {
     mine(): Promise<ApplicationView[]>;
-    apply(activityId: string): Promise<void>;
+    /** 신청 또는 신청 날짜 변경 — 활동 기간 안 참여 날짜 여러 개 (같은 날 시간이 겹치는 다른 신청이 있으면 409) */
+    apply(activityId: string, dates: string[]): Promise<void>;
     cancel(activityId: string): Promise<void>;
   };
 
@@ -176,6 +187,8 @@ export interface Api {
     mine(): Promise<Participation[]>;
     submit(input: ParticipationInput): Promise<Participation>;
     submitExternal(input: ExternalParticipationInput): Promise<Participation>;
+    /** 반려된 1365 확인서 기록을 고쳐 다시 제출 → 같은 기록이 검증 대기로 */
+    resubmitExternal(id: string, input: ExternalResubmitInput): Promise<Participation>;
   };
 
   resume: {

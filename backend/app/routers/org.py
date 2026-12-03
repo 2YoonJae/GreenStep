@@ -9,10 +9,16 @@
 공고 심사 (0009)
 - 기관이 게시를 요청하면 PENDING(관리자 승인 대기). 관리자가 승인하면 RECRUITING 으로 공개, 반려하면 REJECTED(사유)
 - 가산 항목(직무 난이도 · 모집 부족 · 취약 지역)은 기관이 '신청'하고 사유를 적음 → 관리자가 승인 때 확정, 그 전엔 가중치 1.0
-- 승인된(모집 중) 공고는 내용을 고쳐도 다시 심사하지 않지만 가산 항목은 바꿀 수 없음
+- 승인된(모집 중) 공고도 가산 항목을 바꿀 수 있음 (2026-12-03 사용자 지시). 바꾸면 공고는 계속 게시되고,
+  관리자가 다시 확정하기 전까지 가중치 1.0 (weight_status CANDIDATE → 관리자 「공고 승인」의 가중치 재확인)
+
+하루 활동 시간 · 신청 날짜 (0015, 2026-12-03)
+- 기관은 활동 기간 + 하루 활동 시간(예: 14:00~17:00)을 정함 → 회당 활동 시간은 이 시간으로 계산
+- 청년은 활동 기간 안에서 날짜 여러 개를 골라 신청 (application_dates). 기관은 날짜별로 확인해 승인/반려
+- 아직 오지 않은 날짜는 원래 처리할 수 없지만, 확인 창의 「임의 승인 · 임의 반려」(force)로 처리할 수 있음
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,9 +28,9 @@ from sqlalchemy.orm import Session
 from app import models as m
 from app import schemas as s
 from app.db import get_db
-from app.deps import OrgContext, activity_out, member_out, org_out, own_activity, parse_uuid, require_org, require_org_any
+from app.deps import OrgContext, activity_out, hhmm, member_out, org_out, own_activity, parse_uuid, require_org, require_org_any
 from app.domain import REGION_CODE, judge_difficulty
-from app.records import kst, latest_calcs, minutes, new_participation, participation_out, participations_out
+from app.records import kst, latest_calcs, minutes, new_participation, participation_out, participations_out, slot_minutes
 
 router = APIRouter(prefix="/org")
 
@@ -78,6 +84,12 @@ def _validate(body: s.ActivityIn) -> None:
         raise HTTPException(400, "활동 기간을 확인해 주세요.")
     if body.recruit_end_date > body.activity_end_date:
         raise HTTPException(400, "모집 마감일은 활동 종료일 이전이어야 합니다.")
+    i = body.details
+    if not i.daily_start_time or not i.daily_end_time:
+        raise HTTPException(400, "하루 활동 시간(시작 · 종료)을 입력해 주세요.")
+    mins = slot_minutes(time.fromisoformat(i.daily_start_time), time.fromisoformat(i.daily_end_time))
+    if not 30 <= mins <= 12 * 60:
+        raise HTTPException(400, "하루 활동 시간은 0.5~12시간이어야 합니다. 종료 시간이 시작 시간보다 늦은지 확인해 주세요.")
     f = body.details.weight_flags
     if (f.difficulty or f.shortage or f.vulnerable) and not body.details.weight_note.strip():
         raise HTTPException(400, "가산 항목을 신청하려면 신청 사유를 입력해 주세요.")
@@ -103,18 +115,21 @@ def _apply(a: m.Activity, body: s.ActivityIn, status: str) -> None:
     a.details = d
     i = body.details
     d.summary = i.summary.strip()
-    d.hours_per_session = Decimal(str(i.hours_per_session))
+    d.daily_start_time = time.fromisoformat(i.daily_start_time)
+    d.daily_end_time = time.fromisoformat(i.daily_end_time)
+    d.hours_per_session = Decimal(slot_minutes(d.daily_start_time, d.daily_end_time)) / 60  # 0.5시간 단위
     d.target_group = i.target_group.strip()
     d.tasks = i.tasks.strip()
     d.difficulty_reason = judge_difficulty(d.target_group, d.tasks).reason  # 자동 분류 (참고용)
-    if approved:
-        return  # 관리자가 확정한 가중치 유지
     f = i.weight_flags
-    d.weight_difficulty, d.weight_shortage, d.weight_vulnerable = f.difficulty, f.shortage, f.vulnerable
     d.weight_note = i.weight_note.strip()
+    changed = (d.weight_difficulty, d.weight_shortage, d.weight_vulnerable) != (f.difficulty, f.shortage, f.vulnerable)
+    if approved and not changed:
+        return  # 모집 중 공고 — 가산 항목이 그대로면 관리자가 확정한 가중치 유지
+    d.weight_difficulty, d.weight_shortage, d.weight_vulnerable = f.difficulty, f.shortage, f.vulnerable
     d.weight_status = "CANDIDATE" if (f.difficulty or f.shortage or f.vulnerable) else "NONE"
-    d.weight = Decimal("1.0")  # 관리자 승인 전
-    if status == "PENDING":
+    d.weight = Decimal("1.0")  # 관리자가 (다시) 확정하기 전
+    if status == "PENDING" or approved:
         d.review_reason = None
 
 
@@ -159,6 +174,17 @@ def update_activity(activity_id: str, body: s.ActivityIn, ctx: OrgContext = Depe
         raise HTTPException(400, f"이미 {a.applicant_count}명이 신청했습니다. 정원을 그보다 적게 줄일 수 없습니다.")
     if body.status == "DRAFT" and a.status == "RECRUITING" and a.applicant_count > 0:
         raise HTTPException(400, "신청자가 있는 공고는 임시저장으로 내릴 수 없습니다.")
+    outside = db.scalars(
+        select(m.ApplicationDate.activity_date)
+        .join(m.Application, m.Application.application_id == m.ApplicationDate.application_id)
+        .where(
+            m.Application.activity_id == a.activity_id, m.Application.status.in_(ACTIVE_APP),
+            (m.ApplicationDate.activity_date < body.activity_start_date) | (m.ApplicationDate.activity_date > body.activity_end_date),
+        )
+        .order_by(m.ApplicationDate.activity_date)
+    ).first()
+    if outside:
+        raise HTTPException(400, f"청년이 신청한 날짜({outside:%Y.%m.%d})가 활동 기간 밖이 됩니다. 활동 기간을 그 날짜가 포함되게 정해 주세요.")
     _apply(a, body, _requested(a.status, body.status))
     db.commit()
     db.refresh(a)
@@ -313,12 +339,14 @@ def applicants_of(db: Session, org_id: uuid.UUID) -> list[s.OrgApplicantOut]:
     recs = list(db.scalars(select(m.Participation).where(
         m.Participation.application_id.in_([app.application_id for app, _ in rows]), m.Participation.status != "DRAFT",
     )))
+    calcs = latest_calcs(db, [p.participation_id for p in recs])
     out = []
     for app, name in rows:
         mine = [p for p in recs if p.application_id == app.application_id]
         approved = [p for p in mine if p.status == "APPROVED"]
         live = [kst(p.started_at).date() for p in mine if p.status != "REJECTED"]
         a = app.activity
+        days = _days(app, mine, calcs)
         out.append(s.OrgApplicantOut(
             application_id=str(app.application_id), activity_id=str(a.activity_id), activity_title=a.title, category=a.category,
             user_id=str(app.user_id), user_name=name, applied_at=app.applied_at,
@@ -328,6 +356,28 @@ def applicants_of(db: Session, org_id: uuid.UUID) -> list[s.OrgApplicantOut]:
             rejected_count=sum(1 for p in mine if p.status == "REJECTED"),
             pending_count=sum(1 for p in mine if p.status == "PENDING"),
             last_date=max(live) if live else None,
+            daily_start_time=hhmm(a.details.daily_start_time) if a.details else None,
+            daily_end_time=hhmm(a.details.daily_end_time) if a.details else None,
+            days=days,
+        ))
+    return out
+
+
+def _days(app: m.Application, recs: list[m.Participation], calcs: dict) -> list[s.ApplicantDayOut]:
+    """신청 날짜 + 날짜별 기록. 같은 날짜에 기록이 여러 개면(반려 후 다시 승인 등) 반려가 아닌 최근 기록을 보여 줌"""
+    by_day: dict = {}
+    for p in sorted(recs, key=lambda p: (p.status != "REJECTED", p.started_at)):
+        by_day[kst(p.started_at).date()] = p  # 뒤(반려 아님 · 최근)가 앞을 덮음
+    applied = {ad.activity_date: ad for ad in app.dates}
+    out = []
+    for day in sorted(set(applied) | set(by_day)):
+        ad, p = applied.get(day), by_day.get(day)
+        out.append(s.ApplicantDayOut(
+            date=day, applied=ad is not None,
+            start_time=hhmm(ad.start_time) if ad else None, end_time=hhmm(ad.end_time) if ad else None,
+            participation_id=str(p.participation_id) if p else None, status=p.status if p else None,
+            record_start=kst(p.started_at).strftime("%H:%M") if p else None, record_end=kst(p.ended_at).strftime("%H:%M") if p else None,
+            hours=minutes(p) / 60 if p else 0, reject_reason=p.details.reject_reason if p and p.details else None,
         ))
     return out
 
@@ -349,7 +399,9 @@ def record_for(db: Session, application_id: str, body: s.OrgRecordIn, reviewer: 
     if a.source_type != "GREENSTEP":
         raise HTTPException(400, "GreenStep 공고의 신청만 확인할 수 있습니다.")
     note = "기관 담당자 확인 기록" if verifier == "ORG_MANAGER" else "GreenStep 관리자 확인 기록"
-    p = new_participation(db, a, app, body.date, body.start_time, body.end_time, note=note)
+    if body.force:
+        note += " (임의 처리)"
+    p = new_participation(db, a, app, body.date, body.start_time, body.end_time, note=note, allow_future=body.force)
     db.flush()
     return decide(db, p, body.approve, reviewer, verifier, reason or None, org_id=a.organization_id)
 
