@@ -116,9 +116,11 @@ export default function ActivityDetail() {
   const left = daysUntil(a.recruitEndDate);
   const open = a.status === 'RECRUITING' && left >= 0;
   const full = a.applicantCount >= a.capacity;
-  const value = socialValue(a.hoursPerSession, rateOf(a.category), a.weight);
   const mine = session?.role === 'ORG' && session.org?.id === a.organizationId;
   const ext = a.sourceType === '1365';
+  // 계산 값은 공고 값으로 고정: GreenStep 공고 = 기관이 정한 시간·분야·확정 가중치, 1365 공고 = 원문 시간·원문 분야 + 기본 가중치 1.0
+  const weight = ext ? 1 : a.weight;
+  const value = socialValue(a.hoursPerSession, rateOf(a.category), weight);
 
   const before = a.appliedDates.map((x) => x.date).join(',');
   const changed = picked.join(',') !== before;
@@ -246,7 +248,7 @@ export default function ActivityDetail() {
               <small className="ml-1 text-base font-normal">원</small>
             </p>
             <p className="calc-formula">
-              {a.hoursPerSession}시간 × {won(rateOf(a.category))}원 × {a.weight.toFixed(1)}
+              {a.hoursPerSession}시간 × {won(rateOf(a.category))}원 × {weight.toFixed(1)}
             </p>
             <div className="mt-5">{cta}</div>
             {a.applied && (
@@ -262,7 +264,7 @@ export default function ActivityDetail() {
               {saved.has(a.id) ? '관심 활동 저장 해제' : '관심 활동 저장'}
             </button>
           </div>
-          <Calculator key={a.id} initialHours={a.hoursPerSession} initialCategory={a.category} initialWeight={a.weight} fixed />
+          <Calculator key={a.id} initialHours={a.hoursPerSession} initialCategory={a.category} initialWeight={weight} fixed />
         </aside>
       </div>
     </SubPage>

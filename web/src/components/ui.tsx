@@ -139,12 +139,20 @@ export function ActivityCard({ a, saved, onToggleSave }: { a: Activity; saved?: 
 
 /* ───── 사회적 가치 계산기 (원본 시안) ───── */
 
+/**
+ * 사회적 가치 계산기.
+ * fixed(공고 상세): 활동 시간 · 활동 분야 · 가중치를 공고 값(기관 설정 / 1365 공고는 분야만 공고 값, 가중치 기본 1.0)으로
+ * 고정하고 바꿀 수 없음 — 입력 상태를 두지 않고 props 를 그대로 씀.
+ */
 export function Calculator({ initialHours = 10, initialCategory = 'care', initialWeight = 1, fixed }: { initialHours?: number; initialCategory?: Category; initialWeight?: number; fixed?: boolean }) {
-  const [hours, setHours] = useState(String(initialHours));
-  const [category, setCategory] = useState<Category>(initialCategory);
-  // 가중치는 0.1 단위로 맞춰 둠 — 1.0+0.2+0.1 = 1.3000000000000003 같은 소수 오차가 있으면 select 값이 맞지 않아 선택이 안 됨
+  // 가중치는 0.1 단위로 맞춰 둠 — 1.0+0.2+0.1 = 1.3000000000000003 같은 소수 오차가 있으면 select 값이 맞지 않음
   const w1 = (x: number) => Math.min(1.5, Math.max(1, Math.round(x * 10) / 10));
-  const [weight, setWeight] = useState(w1(initialWeight));
+  const [hoursInput, setHours] = useState(String(initialHours));
+  const [categoryInput, setCategory] = useState<Category>(initialCategory);
+  const [weightInput, setWeight] = useState(w1(initialWeight));
+  const hours = fixed ? String(initialHours) : hoursInput;
+  const category = fixed ? initialCategory : categoryInput;
+  const weight = fixed ? w1(initialWeight) : weightInput;
   const h = Number(hours);
   const valid = Number.isFinite(h) && h >= 0.5 && h <= 1000 && Math.round(h * 2) === h * 2;
   const rate = rateOf(category);
@@ -155,48 +163,58 @@ export function Calculator({ initialHours = 10, initialCategory = 'care', initia
     ['health', '보건·환자 돌봄'],
     ['education', '전문·IT·교육'],
   ];
+  const fieldLabel = (c: Category) => FIELD_OPTIONS.find(([k]) => k === c)?.[1] ?? CATEGORY_META[c].label;
+  const WEIGHT_OPTIONS = [1, 1.1, 1.2, 1.3, 1.4, 1.5];
+  const weightLabel = (w: number) =>
+    fixed
+      ? w > 1 ? `이 공고 가중치 · ${w.toFixed(1)}` : '기본 · 1.0'
+      : w === 1 ? '기본 · 1.0' : w === 1.2 ? '고난이도 활동 예시 · 1.2' : w === 1.5 ? '최대 가중치 예시 · 1.5' : `가중치 · ${w.toFixed(1)}`;
 
   return (
     <div className="calculator">
       <div className="calculator-title">
         <Icon name="chart" />
         <h3>사회적 가치 계산기</h3>
-        <span className="example-label">기획안 기준</span>
+        <span className="example-label">{fixed ? '공고 기준' : '기획안 기준'}</span>
       </div>
       <form onSubmit={(e) => e.preventDefault()}>
         <div className="calculator-fields">
           <div className="form-field">
             <label htmlFor="calc-hours">활동 시간 (시간)</label>
-            <input id="calc-hours" type="number" min={0.5} max={1000} step={0.5} value={hours} onChange={(e) => setHours(e.target.value)} aria-invalid={!valid} />
+            {fixed ? (
+              <input id="calc-hours" type="text" readOnly value={num(h)} />
+            ) : (
+              <input id="calc-hours" type="number" min={0.5} max={1000} step={0.5} value={hours} onChange={(e) => setHours(e.target.value)} aria-invalid={!valid} />
+            )}
           </div>
           <div className="form-field">
             <label htmlFor="calc-field">활동 분야</label>
-            <select id="calc-field" value={category} onChange={(e) => setCategory(e.target.value as Category)} disabled={fixed}>
-              {FIELD_OPTIONS.map(([c, label]) => (
-                <option key={c} value={c}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            {fixed ? (
+              <input id="calc-field" type="text" readOnly value={fieldLabel(category)} />
+            ) : (
+              <select id="calc-field" value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+                {FIELD_OPTIONS.map(([c, label]) => (
+                  <option key={c} value={c}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div className="form-field wide">
             <label htmlFor="calc-weight">가중치 시나리오</label>
-            {/* 공고 상세에서도 가중치는 바꿔 볼 수 있음(분야만 공고 값 고정). 1.0~1.5 를 0.1 단위로 모두 선택 가능 */}
-            <select id="calc-weight" value={weight.toFixed(1)} onChange={(e) => setWeight(w1(Number(e.target.value)))}>
-              {[1, 1.1, 1.2, 1.3, 1.4, 1.5].map((w) => (
-                <option key={w} value={w.toFixed(1)}>
-                  {fixed && w === w1(initialWeight)
-                    ? `이 공고 가중치 · ${w.toFixed(1)}`
-                    : w === 1
-                      ? '기본 · 1.0'
-                      : w === 1.2
-                        ? '고난이도 활동 예시 · 1.2'
-                        : w === 1.5
-                          ? '최대 가중치 예시 · 1.5'
-                          : `가중치 · ${w.toFixed(1)}`}
-                </option>
-              ))}
-            </select>
+            {/* 홈: 1.0~1.5 를 0.1 단위로 선택 / 공고 상세: 공고 가중치로 고정(읽기 전용 칸 — 화살표 없음) */}
+            {fixed ? (
+              <input id="calc-weight" type="text" readOnly value={weightLabel(weight)} />
+            ) : (
+              <select id="calc-weight" value={weight.toFixed(1)} onChange={(e) => setWeight(w1(Number(e.target.value)))}>
+                {WEIGHT_OPTIONS.map((w) => (
+                  <option key={w} value={w.toFixed(1)}>
+                    {weightLabel(w)}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
         <div className="calc-result">
