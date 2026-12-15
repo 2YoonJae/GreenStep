@@ -54,7 +54,7 @@ function DatePicker({ a, mine, picked, onChange, editable }: { a: Detail; mine: 
         {editable && selectable.length > 0 && (
           <div className="flex gap-2">
             <button type="button" className="button small" onClick={() => onChange([...new Set([...picked, ...selectable])].sort())}>전체 선택</button>
-            <button type="button" className="button small" onClick={() => onChange(picked.filter((d) => fixed.has(d)))}>선택 해제</button>
+            <button type="button" className="button small" onClick={() => onChange(picked.filter((d) => fixed.has(d)))}>선택 초기화</button>
           </div>
         )}
       </div>

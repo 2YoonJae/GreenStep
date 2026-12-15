@@ -142,7 +142,9 @@ export function ActivityCard({ a, saved, onToggleSave }: { a: Activity; saved?: 
 export function Calculator({ initialHours = 10, initialCategory = 'care', initialWeight = 1, fixed }: { initialHours?: number; initialCategory?: Category; initialWeight?: number; fixed?: boolean }) {
   const [hours, setHours] = useState(String(initialHours));
   const [category, setCategory] = useState<Category>(initialCategory);
-  const [weight, setWeight] = useState(initialWeight);
+  // 가중치는 0.1 단위로 맞춰 둠 — 1.0+0.2+0.1 = 1.3000000000000003 같은 소수 오차가 있으면 select 값이 맞지 않아 선택이 안 됨
+  const w1 = (x: number) => Math.min(1.5, Math.max(1, Math.round(x * 10) / 10));
+  const [weight, setWeight] = useState(w1(initialWeight));
   const h = Number(hours);
   const valid = Number.isFinite(h) && h >= 0.5 && h <= 1000 && Math.round(h * 2) === h * 2;
   const rate = rateOf(category);
@@ -179,10 +181,21 @@ export function Calculator({ initialHours = 10, initialCategory = 'care', initia
           </div>
           <div className="form-field wide">
             <label htmlFor="calc-weight">가중치 시나리오</label>
-            <select id="calc-weight" value={weight} onChange={(e) => setWeight(Number(e.target.value))} disabled={fixed}>
-              <option value={1}>기본 · 1.0</option>
-              <option value={1.2}>고난이도 활동 예시 · 1.2</option>
-              <option value={1.5}>최대 가중치 예시 · 1.5</option>
+            {/* 공고 상세에서도 가중치는 바꿔 볼 수 있음(분야만 공고 값 고정). 1.0~1.5 를 0.1 단위로 모두 선택 가능 */}
+            <select id="calc-weight" value={weight.toFixed(1)} onChange={(e) => setWeight(w1(Number(e.target.value)))}>
+              {[1, 1.1, 1.2, 1.3, 1.4, 1.5].map((w) => (
+                <option key={w} value={w.toFixed(1)}>
+                  {fixed && w === w1(initialWeight)
+                    ? `이 공고 가중치 · ${w.toFixed(1)}`
+                    : w === 1
+                      ? '기본 · 1.0'
+                      : w === 1.2
+                        ? '고난이도 활동 예시 · 1.2'
+                        : w === 1.5
+                          ? '최대 가중치 예시 · 1.5'
+                          : `가중치 · ${w.toFixed(1)}`}
+                </option>
+              ))}
             </select>
           </div>
         </div>
